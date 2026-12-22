@@ -205,6 +205,26 @@ button {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+#themes-open {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-top: 10px;
+}
+#themes-open .current {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--soft);
+  font-size: 13px;
+}
+#settings-themes .top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 #settings-panel .themes {
   display: grid;
   grid-template-columns: 1fr 1fr;

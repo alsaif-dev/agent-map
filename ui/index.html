@@ -97,49 +97,59 @@
     <aside id="detail" aria-label="Agent details" hidden></aside>
     <!-- Outside #app, so that its zoom does not shrink the text. -->
     <div id="settings-panel" popover role="dialog" aria-labelledby="settings-title">
-      <h2 id="settings-title">Settings</h2>
-      <fieldset class="modes">
-        <legend>Appearance</legend>
-        <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
-        <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
-      </fieldset>
-      <fieldset class="themes">
-        <legend>Theme</legend>
-      </fieldset>
-      <fieldset class="options" id="notifications">
-        <legend>Notifications</legend>
-        <label><input type="checkbox" value="needs" />Claude or an agent needs you</label>
-        <label><input type="checkbox" value="finished" />An agent finished</label>
-        <label><input type="checkbox" value="failed" />An agent failed</label>
-        <label><input type="checkbox" value="done" />Claude is done</label>
-      </fieldset>
-      <fieldset class="options">
-        <legend>Opening</legend>
-        <label><input type="checkbox" id="autostart" />Start with Windows</label>
-        <p id="autostart-error" role="alert" hidden></p>
-      </fieldset>
-      <fieldset>
-        <legend>Claude Code</legend>
-        <div id="claude-code" class="claude"></div>
-      </fieldset>
-      <fieldset class="saved">
-        <legend>Saved data</legend>
-        <button type="button" class="plain" id="delete">Delete saved data</button>
-        <div id="delete-confirm" role="group" aria-labelledby="delete-question" hidden>
-          <p id="delete-question">Delete history and session files? This can't be undone. Open sessions will save theirs again.</p>
-          <button type="button" class="plain danger" id="delete-yes">Delete</button>
-          <button type="button" class="plain" id="delete-no">Cancel</button>
+      <div id="settings-main">
+        <h2 id="settings-title">Settings</h2>
+        <fieldset class="modes">
+          <legend>Appearance</legend>
+          <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+          <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+        </fieldset>
+        <button type="button" class="plain" id="themes-open">
+          <span>Themes</span>
+          <span class="current"><span class="swatch" aria-hidden="true"><i></i><i></i><i></i></span><span class="name"></span></span>
+        </button>
+        <fieldset class="options" id="notifications">
+          <legend>Notifications</legend>
+          <label><input type="checkbox" value="needs" />Claude or an agent needs you</label>
+          <label><input type="checkbox" value="finished" />An agent finished</label>
+          <label><input type="checkbox" value="failed" />An agent failed</label>
+          <label><input type="checkbox" value="done" />Claude is done</label>
+        </fieldset>
+        <fieldset class="options">
+          <legend>Opening</legend>
+          <label><input type="checkbox" id="autostart" />Start with Windows</label>
+          <p id="autostart-error" role="alert" hidden></p>
+        </fieldset>
+        <fieldset>
+          <legend>Claude Code</legend>
+          <div id="claude-code" class="claude"></div>
+        </fieldset>
+        <fieldset class="saved">
+          <legend>Saved data</legend>
+          <button type="button" class="plain" id="delete">Delete saved data</button>
+          <div id="delete-confirm" role="group" aria-labelledby="delete-question" hidden>
+            <p id="delete-question">Delete history and session files? This can't be undone. Open sessions will save theirs again.</p>
+            <button type="button" class="plain danger" id="delete-yes">Delete</button>
+            <button type="button" class="plain" id="delete-no">Cancel</button>
+          </div>
+          <p id="delete-error" role="alert" hidden></p>
+        </fieldset>
+        <fieldset class="updates">
+          <legend>Updates</legend>
+          <p id="version"></p>
+          <p id="update-status" role="status"></p>
+          <p id="update-progress" hidden><progress max="100" aria-label="Download progress"></progress><span></span></p>
+          <p id="update-error" role="alert"></p>
+          <button type="button" class="plain" id="update-button">Check for updates</button>
+        </fieldset>
+      </div>
+      <div id="settings-themes" hidden>
+        <div class="top">
+          <button type="button" class="plain" id="themes-back"><span aria-hidden="true">&larr;</span> Back</button>
+          <h2 id="themes-title">Themes</h2>
         </div>
-        <p id="delete-error" role="alert" hidden></p>
-      </fieldset>
-      <fieldset class="updates">
-        <legend>Updates</legend>
-        <p id="version"></p>
-        <p id="update-status" role="status"></p>
-        <p id="update-progress" hidden><progress max="100" aria-label="Download progress"></progress><span></span></p>
-        <p id="update-error" role="alert"></p>
-        <button type="button" class="plain" id="update-button">Check for updates</button>
-      </fieldset>
+        <fieldset class="themes" aria-labelledby="themes-title"></fieldset>
+      </div>
     </div>
   </body>
 </html>

@@ -18,6 +18,7 @@ import {
   tokensOf,
   wordFor,
 } from './model.js'
+import { initPalettes } from './palettes.js'
 import { initUpdates } from './update.js'
 
 const { invoke, Channel } = window.__TAURI__.core
@@ -667,25 +668,7 @@ for (const input of document.querySelectorAll('input[name="theme"]')) {
     themeTitleBar()
   }
 }
-function paletteChoice(id, name) {
-  const input = el('input')
-  input.type = 'radio'
-  input.name = 'palette'
-  input.checked = id === (document.documentElement.dataset.theme ?? 'default')
-  input.onchange = () => {
-    if (id === 'default') delete document.documentElement.dataset.theme
-    else document.documentElement.dataset.theme = id
-    localStorage.setItem('palette', id)
-  }
-  const swatch = el('span', 'swatch', el('i'), el('i'), el('i'))
-  swatch.dataset.theme = id
-  swatch.setAttribute('aria-hidden', 'true')
-  return el('label', '', input, swatch, name)
-}
-
-$('#settings-panel .themes').append(
-  ...Object.entries({ default: 'Default', ...window.themes }).map(([id, name]) => paletteChoice(id, name)),
-)
+initPalettes(() => isMini && sizeMini().catch(console.error))
 
 systemDark.addEventListener('change', showTheme)
 showTheme()
