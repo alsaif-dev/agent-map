@@ -4,6 +4,7 @@ mod claude;
 mod history;
 mod mini;
 mod sessions;
+mod update;
 
 use std::{path::PathBuf, sync::Mutex, time::Duration};
 
@@ -139,9 +140,11 @@ fn main() {
         }))
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Mutex::new(reader))
         .manage(Mutex::new(history::Store::new(home.join(".agent-map"))))
         .manage(Mutex::new(mini::Spot::default()))
+        .manage(update::Updates::default())
         .setup(|app| {
             keep_autostart(app.handle());
             Ok(())
@@ -163,7 +166,10 @@ fn main() {
             history::delete_data,
             claude::claude_status,
             claude::claude_connect,
-            claude::claude_disconnect
+            claude::claude_disconnect,
+            update::update_version,
+            update::update_check,
+            update::update_install
         ])
         .build(tauri::generate_context!())
         .expect("could not start Agent Map")

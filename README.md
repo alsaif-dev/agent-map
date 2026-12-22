@@ -89,9 +89,13 @@ partly known.
 
 ## Privacy
 
-Agent Map sends nothing over the network. It runs your `claude` command to see and change the
-connection (when you open the settings, or when no session is open), and that command behaves as
-Claude Code does.
+Agent Map goes to the network only when you click **Check for updates** in the settings, and
+**Update and restart** after it. Both ask GitHub for a file of this project's latest release. The
+request carries what any web request does (your IP address) and the name and version of the updater
+library; nothing about you, your sessions or your usage. A proxy set in Windows is used.
+
+It also runs your `claude` command to see and change the connection (when you open the settings, or
+when no session is open), and that command behaves as Claude Code does.
 
 **What is saved, in `%USERPROFILE%\.agent-map`:**
 
@@ -146,6 +150,37 @@ at the next session:
 
     claude plugin marketplace add <path to this folder>
     claude plugin install session-panel@agent-map --scope user
+
+## Releasing
+
+**Once:** make the signing key, outside the repository, and give it a password.
+
+```
+cargo tauri signer generate -w <path outside the repository>\agent-map.key
+```
+
+Keep the key and its password, and back both up: installed copies take updates signed with this key
+and no other. Put the contents of `agent-map.key.pub` into `plugins.updater.pubkey` in
+`src-tauri/tauri.conf.json` and commit it. A copy built before that says it cannot install updates,
+so it has to be replaced by hand once.
+
+**Each release:**
+
+1. Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and commit both with
+   `Cargo.lock`.
+2. In PowerShell, in `src-tauri`:
+
+   ```
+   $env:TAURI_SIGNING_PRIVATE_KEY = '<path>\agent-map.key'
+   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = '<its password>'
+   cargo tauri build --config tauri.release.conf.json
+   node ..\scripts\latest-json.mjs
+   ```
+
+3. On GitHub, publish a release tagged `v<version>` with the installer and `latest.json` from
+   `src-tauri\target\release\bundle\nsis`. Do not mark it a pre-release: the app asks for the latest.
+
+A normal `cargo tauri build` needs no key.
 
 ## How it works
 

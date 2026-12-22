@@ -18,6 +18,7 @@ import {
   tokensOf,
   wordFor,
 } from './model.js'
+import { initUpdates } from './update.js'
 
 const { invoke, Channel } = window.__TAURI__.core
 const $ = selector => document.querySelector(selector)
@@ -695,6 +696,7 @@ for (const input of document.querySelectorAll('#notifications input')) {
   input.onchange = () => localStorage.setItem(`notify-${input.value}`, input.checked)
 }
 
+initUpdates(window.__TAURI__.core)
 $('#usage').onclick = showHistory
 $('#history-close').onclick = () => historyPanel.close()
 // Also where the button was not focused to begin with.
