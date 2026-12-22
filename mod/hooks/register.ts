@@ -1,0 +1,287 @@
+import type { AgentInfo, EngineInterface, Register, SessionContextUsage, SessionState } from 'claude-code'
+
+// Shares the facts of this session in one file. The Agent Map app does everything else.
+
+type Action = { tool: string; detail: string }
+type Call = Action & { id: string }
+type Agent = {
+  id: string
+  kind: string
+  title: string
+  status: string
+  model: string
+  effort: string
+  parentId: string
+  startTime: number
+  endedAt: number
+  /** As Claude Code shows them: its latest request's input and all its output. */
+  tokens: number
+  window: number
+  /** All its requests together. */
+  used: { input: number; cached: number; output: number; usd: number }
+}
+
+/** The statuses of an agent that has not ended. */
+const ACTIVE = ['pending', 'running', 'waiting', 'idle']
+
+const fresh = () => ({
+  startedAt: 0,
+  task: '',
+  /** Whether Claude has the turn; null until a turn is heard of. */
+  isBusy: null as boolean | null,
+  /** The session had spent before it was first read, so not all of its usage is known. */
+  isPartial: null as boolean | null,
+  /** What the session is doing, in Claude Code's own words. */
+  state: { status: 'idle' } as SessionState,
+  effort: '',
+  agents: {} as Record<string, Agent>,
+  roster: {} as Record<string, { name: string; source: string; description: string }>,
+  /** The tool calls each agent has running now, by id; Claude's own are under ''. */
+  calls: {} as Record<string, Call[]>,
+  /** The call each agent is asking the person to approve, by id. */
+  asking: {} as Record<string, Action>,
+  /** What each agent handed back, by id. */
+  results: {} as Record<string, string>,
+})
+
+let facts = fresh()
+/** An asked call's whole input, to tell it from others like it. Outside facts: it may hold a secret. */
+const inputs = new WeakMap<Action, string>()
+let endedId = ''
+/** Results kept: the file is written whole each time. */
+const MAX_RESULTS = 60
+/** The context by category as last taken, for which session and from what. */
+let taken: { of: unknown; tokens?: number; model: string; at: number; breakdown?: ReturnType<typeof partsOf> }
+let written = ''
+let writtenAt = 0
+
+/** Cuts by whole characters: half an emoji would make the file unreadable. */
+const cut = (text: string, max: number) => [...text.trim()].slice(0, max).join('')
+
+function usedBy({ usage = [], cost }: AgentInfo) {
+  const sum = (count: (one: (typeof usage)[number]) => number) => usage.reduce((all, one) => all + count(one), 0)
+  return {
+    input: sum(one => one.input_tokens + one.cache_creation_input_tokens),
+    cached: sum(one => one.cache_read_input_tokens),
+    output: sum(one => one.output_tokens),
+    usd: cost?.usd ?? 0,
+  }
+}
+
+/** Its numbers and ids alone: the rest names files, tools and skills. */
+const partsOf = (all: NonNullable<SessionContextUsage['breakdown']>) => ({
+  parts: all.categories.filter(one => one.kind === 'used').map(({ id = '', tokens }) => ({ id, tokens })),
+  total: all.totalTokens,
+  max: all.rawMaxTokens,
+  source: all.autocompactSource,
+  isOn: all.isAutoCompactEnabled,
+})
+
+const fileOf = async ($: EngineInterface, id: string) =>
+  `${await $.env.get('USERPROFILE')}/.agent-map/sessions/${id}.json`
+
+/** Only a file's name or Claude's own description: a command or a search may hold a secret. */
+function actionOf(tool: string, args: unknown): Action {
+  const input = (args ?? {}) as { file_path?: unknown; notebook_path?: unknown; description?: unknown }
+  const said = ['Agent', 'Bash', 'PowerShell'].includes(tool) ? input.description : ''
+  const path = ['Read', 'Edit', 'Write', 'NotebookEdit'].includes(tool) ? (input.file_path ?? input.notebook_path) : ''
+  return { tool, detail: cut(String(path || said || ''), 200) }
+}
+
+function drop(agentId: string, id: string) {
+  facts.calls[agentId] = (facts.calls[agentId] ?? []).filter(call => call.id !== id)
+}
+
+/** A call that ran, failed or was refused. */
+function ended(e: { agent_id?: string; tool_use_id: string; tool_name: string; tool_input: unknown }) {
+  const agentId = e.agent_id ?? ''
+  drop(agentId, e.tool_use_id)
+  const asked = facts.asking[agentId]
+  if (asked?.tool === e.tool_name && inputs.get(asked) === JSON.stringify(e.tool_input)) delete facts.asking[agentId]
+}
+
+/** Whatever an agent called before is over. */
+function clear(agentId: string) {
+  delete facts.calls[agentId]
+  delete facts.asking[agentId]
+}
+
+async function share($: EngineInterface) {
+  const sessionId = await $.session.id()
+  // Ending: it has taken its file away. After a /clear it goes on under another id.
+  if (sessionId === endedId) return
+  endedId = ''
+
+  const mine = facts
+  const now = await $.clock.now()
+  facts.startedAt ||= now
+  const list = await $.agent.list()
+  // The session has ended meanwhile, so none of this is the next one's.
+  if (mine !== facts) return
+  for (const one of list) {
+    const isActive = ACTIVE.includes(one.status)
+    const before = facts.agents[one.id]
+    facts.agents[one.id] = {
+      id: one.id,
+      kind: one.type,
+      title: cut(one.description || one.name || one.type, 80),
+      status: one.status,
+      model: one.model ?? '',
+      // What was really sent, once there is a request: a model may take none.
+      effort: String((one.lastRequest ?? one).effort ?? ''),
+      parentId: one.parentId ?? '',
+      startTime: one.startTime,
+      // 0 on a finished one: it had ended when first seen, so when is unknown.
+      endedAt: isActive ? 0 : before && ACTIVE.includes(before.status) ? now : (before?.endedAt ?? 0),
+      tokens: one.tokenCount,
+      window: one.contextWindowSize ?? 0,
+      used: usedBy(one),
+    }
+  }
+  // Claude Code drops an agent from its list some time after it ends.
+  for (const one of Object.values(facts.agents)) {
+    if (ACTIVE.includes(one.status) && !list.some(({ id }) => id === one.id)) Object.assign(one, { status: 'completed', endedAt: now })
+  }
+  const past = Object.values(facts.agents).filter(one => !ACTIVE.includes(one.status) && !list.some(({ id }) => id === one.id))
+  for (const { id } of past.sort((a, b) => b.endedAt - a.endedAt).slice(MAX_RESULTS)) {
+    delete facts.results[id]
+  }
+
+  const { context, rateLimits, cost } = await $.session.usage()
+  if (mine !== facts) return
+  facts.isPartial ??= (cost?.usd ?? 0) > 0
+  const model = await $.session.model()
+  // It changes with the conversation and the model, and the person may move the compact point at any time.
+  const isNew = taken?.of !== mine
+  if (isNew || taken.tokens !== context.tokens || taken.model !== model || now - taken.at >= 30_000) {
+    const ask = { of: mine, tokens: context.tokens, model, at: now, breakdown: isNew ? undefined : taken.breakdown }
+    taken = ask
+    try {
+      // Never 'full', which sends requests.
+      const { breakdown } = (await $.session.usage({ breakdown: 'summary' })).context
+      if (breakdown) ask.breakdown = partsOf(breakdown)
+    } catch {
+      // The rest is still shared.
+    }
+    if (mine !== facts) return
+  }
+  const usage = { context, rateLimits, usd: cost?.usd ?? 0, breakdown: taken.breakdown }
+  // The project's folder: the working one moves with each cd.
+  const text = JSON.stringify({ sessionId, cwd: await $.session.root(), model, usage, ...facts })
+  // Every five seconds even with nothing new, so the app knows the session is there.
+  if (text === written && now - writtenAt < 5000) return
+  const file = await fileOf($, sessionId)
+  if (mine !== facts) return
+  await $.fs.write(file, `${text.slice(0, -1)},"updatedAt":${now}}`)
+  written = text
+  writtenAt = now
+}
+
+export const register: Register = on => {
+  on('session.start', ($, e, next) => {
+    // One that fails is tried again a second later.
+    // Not awaited: the session's start would wait for it.
+    void share($).catch(() => {})
+    $.clock.every(1000, () => void share($).catch(() => {}))
+    return next(e)
+  })
+
+  on('session.end', async ($, e, next) => {
+    endedId = e.sessionId
+    facts = fresh()
+    await $.fs.remove(await fileOf($, e.sessionId)).catch(() => {})
+    return next(e)
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    const sent = await next(e)
+    const isPerson = ['composer', 'bridge', 'sdk', 'unclassified'].includes(e.origin.kind)
+    if (sent.text && isPerson && !e.command && !e.isMeta) facts.task = cut(sent.text, 160)
+    return sent
+  })
+
+  on('turn.start', ($, e, next) => {
+    if (!e.agentId) {
+      facts.isBusy = true
+      clear('')
+    }
+    return next(e)
+  })
+
+  on('turn.complete', ($, e, next) => {
+    if (!e.agentId) facts.isBusy = false
+    clear(e.agentId ?? '')
+    return next(e)
+  })
+
+  on('session.state', ($, e, next) => {
+    if (facts.state.status === 'waiting' && e.status !== 'waiting') facts.asking = {}
+    facts.state = e
+    return next(e)
+  })
+
+  on('turn.step', async function* ($, e, next) {
+    if (!e.agentId) {
+      facts.effort = String(e.effort ?? '')
+      facts.isBusy = true
+    }
+    // A request carries the results of the calls before it, so none of them still runs.
+    clear(e.agentId ?? '')
+    return yield* next(e)
+  })
+
+  // Not tool.call or tool.run: a hook there changes how some tools behave, even one only passing on.
+  on('tool.check', async ($, e, next) => {
+    const id = e.tool_use_id
+    // Without an id it is a question about a call, not a call.
+    if (!id) return next(e)
+    const agentId = e.agentId ?? ''
+    const running = (facts.calls[agentId] ??= [])
+    if (!running.some(call => call.id === id)) running.push({ id, ...actionOf(e.tool, e.input) })
+    const verdict = await next(e)
+    if (verdict.decision === 'deny') drop(agentId, id)
+    return verdict
+  })
+
+  on('classic.PostToolUse', ($, e, next) => {
+    ended(e)
+    return next(e)
+  })
+
+  on('classic.PostToolUseFailure', ($, e, next) => {
+    ended(e)
+    return next(e)
+  })
+
+  on('classic.PermissionDenied', ($, e, next) => {
+    ended(e)
+    return next(e)
+  })
+
+  // Claude's own asking shows in the session's state.
+  on('classic.PermissionRequest', async ($, e, next) => {
+    const agentId = e.agent_id
+    if (!agentId) return next(e)
+    const ask = actionOf(e.tool_name, e.tool_input)
+    inputs.set(ask, JSON.stringify(e.tool_input))
+    facts.asking[agentId] = ask
+    const answer = await next(e)
+    // A settings hook beneath answered it, so the person is not asked.
+    if (answer.decision && facts.asking[agentId] === ask) delete facts.asking[agentId]
+    return answer
+  })
+
+  on('agent.offer', async ($, e, next) => {
+    const answer = await next(e)
+    if (answer.isOffered && !e.agentId) {
+      facts.roster[e.agent] = { name: e.agent, source: e.source, description: cut(e.description, 300) }
+    }
+    return answer
+  })
+
+  on('agent.report', async ($, e, next) => {
+    const answer = await next(e)
+    facts.results[e.agentId] = cut(answer.text ?? '', 1500)
+    return answer
+  })
+}

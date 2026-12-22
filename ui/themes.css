@@ -1,0 +1,110 @@
+/* Popular themes, by their own published colors. A shade is moved only where text in it would be hard to
+   read. Of each pair, the first is for light mode. */
+[data-theme='catppuccin'] {
+  --ground: light-dark(#e6e9ef, #1e1e2e);
+  --plate: light-dark(#eff1f5, #313244);
+  --edge: light-dark(#ccd0da, #45475a);
+  --ink: light-dark(#4c4f69, #cdd6f4);
+  --soft: light-dark(#64677b, #a6adc8);
+  --blue: light-dark(#1c5fe3, #89b4fa);
+  --yellow: light-dark(#905c13, #f9e2af);
+  --green: light-dark(#2f7620, #a6e3a1);
+  --red: light-dark(#cf0f38, #f38ba8);
+  --train: light-dark(#eff1f5, #1e1e2e);
+}
+[data-theme='dracula'] {
+  --ground: light-dark(#efeddc, #282a36);
+  --plate: light-dark(#fffbeb, #343746);
+  --edge: light-dark(#cfcfde, #4d5066);
+  --ink: light-dark(#1f1f1f, #f8f8f2);
+  --soft: light-dark(#6c664b, #96a1c2);
+  --blue: light-dark(#644ac9, #bd93f9);
+  --yellow: light-dark(#7c6814, #f1fa8c);
+  --green: light-dark(#14710a, #50fa7b);
+  --red: light-dark(#c23728, #ff7777);
+  --train: light-dark(#fffbeb, #282a36);
+}
+[data-theme='github'] {
+  --ground: light-dark(#f6f8fa, #0d1117);
+  --plate: light-dark(#ffffff, #161b22);
+  --edge: light-dark(#d0d7de, #30363d);
+  --ink: light-dark(#1f2328, #e6edf3);
+  --soft: light-dark(#59636e, #8b949e);
+  --blue: light-dark(#0969da, #58a6ff);
+  --yellow: light-dark(#9a6700, #d29922);
+  --green: light-dark(#1a7f37, #3fb950);
+  --red: light-dark(#cf222e, #f85149);
+  --train: light-dark(#ffffff, #0d1117);
+}
+[data-theme='gruvbox'] {
+  --ground: light-dark(#fbf1c7, #282828);
+  --plate: light-dark(#f9f5d7, #3c3836);
+  --edge: light-dark(#d5c4a1, #665c54);
+  --ink: light-dark(#3c3836, #ebdbb2);
+  --soft: light-dark(#776a60, #afa18e);
+  --blue: light-dark(#076678, #8aaa9e);
+  --yellow: light-dark(#956110, #fabd2f);
+  --green: light-dark(#407755, #b8bb26);
+  --red: light-dark(#9d0006, #fc7e6f);
+  --train: light-dark(#f9f5d7, #282828);
+}
+[data-theme='nord'] {
+  --ground: light-dark(#e5e9f0, #2e3440);
+  --plate: light-dark(#eceff4, #3b4252);
+  --edge: light-dark(#d8dee9, #4c566a);
+  --ink: light-dark(#2e3440, #eceff4);
+  --soft: light-dark(#4c566a, #d8dee9);
+  --blue: light-dark(#4d6a8d, #98b2cc);
+  --yellow: light-dark(#756545, #ebcb8b);
+  --green: light-dark(#7a6075, #a3be8c);
+  --red: light-dark(#9d5057, #d9a2a7);
+  --train: light-dark(#eceff4, #2e3440);
+}
+[data-theme='one'] {
+  --ground: light-dark(#eaeaeb, #21252b);
+  --plate: light-dark(#fafafa, #2c313a);
+  --edge: light-dark(#d3d3d5, #3e4451);
+  --ink: light-dark(#383a42, #d7dae0);
+  --soft: light-dark(#666973, #9da5b4);
+  --blue: light-dark(#3564ca, #61afef);
+  --yellow: light-dark(#8d6001, #e5c07b);
+  --green: light-dark(#3a753a, #98c379);
+  --red: light-dark(#b34439, #e37a82);
+  --train: light-dark(#fafafa, #21252b);
+}
+[data-theme='rose-pine'] {
+  --ground: light-dark(#faf4ed, #191724);
+  --plate: light-dark(#fffaf3, #26233a);
+  --edge: light-dark(#dfdad9, #403d52);
+  --ink: light-dark(#464261, #e0def4);
+  --soft: light-dark(#706c88, #908caa);
+  --blue: light-dark(#7a678f, #c4a7e7);
+  --yellow: light-dark(#976522, #f6c177);
+  --green: light-dark(#45767f, #9ccfd8);
+  --red: light-dark(#a2596e, #eb6f92);
+  --train: light-dark(#fffaf3, #191724);
+}
+[data-theme='solarized'] {
+  --ground: light-dark(#eee8d5, #002b36);
+  --plate: light-dark(#fdf6e3, #073642);
+  --edge: light-dark(#d3cbb7, #2a5561);
+  --ink: light-dark(#073642, #eee8d5);
+  --soft: light-dark(#576a71, #93a1a1);
+  --blue: light-dark(#1d6ca2, #4ea0da);
+  --yellow: light-dark(#826200, #bc9419);
+  --green: light-dark(#1e736d, #3eaaa2);
+  --red: light-dark(#c32c2a, #e87977);
+  --train: light-dark(#fdf6e3, #002b36);
+}
+[data-theme='tokyo-night'] {
+  --ground: light-dark(#e1e2e7, #1a1b26);
+  --plate: light-dark(#f0f1f5, #24283b);
+  --edge: light-dark(#c4c8da, #414868);
+  --ink: light-dark(#343b58, #c0caf5);
+  --soft: light-dark(#536297, #9aa5ce);
+  --blue: light-dark(#2462b7, #7aa2f7);
+  --yellow: light-dark(#7a5e36, #e0af68);
+  --green: light-dark(#506b34, #9ece6a);
+  --red: light-dark(#bd204e, #f7768e);
+  --train: light-dark(#f0f1f5, #1a1b26);
+}

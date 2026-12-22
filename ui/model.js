@@ -1,0 +1,376 @@
+// Turns what a session shares into what the map shows.
+
+const DONE_FOR = 20_000
+
+// Plugins whose agents are left out, running or not.
+const HIDDEN = ['claude-security', 'pr-review-toolkit', 'feature-dev']
+const isShown = name => !HIDDEN.some(plugin => name.startsWith(`${plugin}:`))
+
+const fileName = path => path.split(/[\\/]/).pop()
+
+/** A tool call in a few words. */
+function sayCall({ tool, detail }) {
+  switch (tool) {
+    case 'Read':
+      return `Reading ${fileName(detail)}`
+    case 'Edit':
+    case 'NotebookEdit':
+      return `Editing ${fileName(detail)}`
+    case 'Write':
+      return `Writing ${fileName(detail)}`
+    case 'Bash':
+    case 'PowerShell':
+      return detail || 'Running a command'
+    case 'Grep':
+    case 'Glob':
+      return 'Searching the code'
+    case 'WebSearch':
+      return 'Searching the web'
+    case 'WebFetch':
+      return 'Reading a web page'
+    case 'Agent':
+      return `Starting agent: ${detail}`
+    default:
+      return `Using ${tool.replace(/^mcp__.*__/, '').replaceAll('_', ' ')}`
+  }
+}
+
+/** What was kept from before, or the fallback where that cannot be used. */
+function kept(key, fallback) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key))
+    return value && Array.isArray(value) === Array.isArray(fallback) && typeof value === 'object' ? value : fallback
+  } catch {
+    return fallback
+  }
+}
+
+/** The agents seen last, for a session that lists none before its first message. */
+function rosterOf(own) {
+  if (own.length === 0) return kept('roster', [])
+  localStorage.setItem('roster', JSON.stringify(own))
+  return own
+}
+
+/** The model and effort an agent ran on last, in any session: Claude Code tells only once it runs. */
+const seen = kept('seen', {})
+
+function remember(runs) {
+  const before = JSON.stringify(seen)
+  for (const { kind, model, effort, startTime } of runs) {
+    // An earlier version of the mod told no effort, which is not the same as none.
+    if (model && effort !== undefined && startTime >= (seen[kind]?.at ?? 0)) seen[kind] = { model, effort, at: startTime }
+  }
+  if (JSON.stringify(seen) !== before) localStorage.setItem('seen', JSON.stringify(seen))
+}
+
+/** A session tells of its agents only as it offers them, so the agent files say which came or went since. */
+function withFiles(roster, files = {}) {
+  const names = new Set(roster.map(one => one.name))
+  const added = Object.entries(files)
+    // Claude Code takes no agent without a description.
+    .filter(([name, { description }]) => description && !names.has(name))
+    .map(([name, { description }]) => ({ name, source: 'userSettings', description }))
+  const hasFiles = Object.keys(files).length > 0
+  return [...roster.filter(one => one.source !== 'userSettings' || !hasFiles || files[one.name]), ...added]
+}
+
+/** 'Sonnet 5.6 high': what it runs on now, else what its file sets, else what it ran on last. */
+function engineOf(name, lead, session) {
+  if (lead?.model) return engineName(lead)
+  const last = seen[name]
+  const set = session.settings?.[name]
+  if (!set) return engineName(last)
+  const model = set.model || session.model
+  // The one seen says more than a family's name alone, and whether it takes an effort at all.
+  return last?.model.includes(model)
+    ? engineName({ model: last.model, effort: last.effort && (set.effort || session.effort || last.effort) })
+    : engineName({ model, effort: set.effort || session.effort })
+}
+
+export const engineName = ({ model = '', effort = '' } = {}) => [modelName(model), effort].filter(Boolean).join(' ')
+
+const ACTIVE = new Set(['pending', 'running', 'waiting', 'idle'])
+const WORDS = {
+  pending: 'Starting',
+  running: 'Working',
+  waiting: 'Waiting',
+  idle: 'Idle',
+  completed: 'Done',
+  failed: 'Failed',
+  killed: 'Stopped',
+}
+
+const isActive = run => ACTIVE.has(run.status)
+// A teammate between turns stays, but nothing waits for it.
+const isWaitedFor = run => isActive(run) && run.status !== 'idle'
+
+export const wordFor = status => WORDS[status] ?? status
+
+/** A session started with no folder chosen gets a temporary one from the desktop app, named scratch-<date>-<id>. */
+export function folderName(path) {
+  if (/[\\/]scratch-workspaces[\\/].*[\\/]scratch-[^\\/]+[\\/]?$/.test(path)) return 'No folder'
+  return path.split(/[\\/]/).filter(Boolean).pop() || 'Session'
+}
+
+/** A tab's name: the folder's, or where there is none the session's own from the desktop app's sidebar. */
+export function tabName({ cwd, title }) {
+  const folder = folderName(cwd)
+  return folder === 'No folder' ? title?.trim() || folder : folder
+}
+
+export function duration(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  const two = n => String(n).padStart(2, '0')
+  const h = Math.floor(s / 3600)
+  const m = Math.floor(s / 60) % 60
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`
+}
+
+/** 'claude-opus-5-6' as 'Opus 5.6'; another form of id as it is. */
+function modelName(id) {
+  // An agent's settings may name the family alone.
+  if (/^[a-z]+$/.test(id)) return `${id[0].toUpperCase()}${id.slice(1)}`
+  const [, family, version] = /^claude-([a-z]+)-(\d+(?:-\d)?)(?!\d)/.exec(id) ?? []
+  return family ? `${family[0].toUpperCase()}${family.slice(1)} ${version.replace('-', '.')}` : id
+}
+
+/** Makes the mod's bare facts into a session. */
+export function sessionFrom({ agents = {}, roster = {}, calls, results = {}, asking = {}, ...facts }) {
+  const runs = Object.values(agents)
+  remember(runs)
+  const session = {
+    model: '',
+    effort: '',
+    cwd: '',
+    task: '',
+    usage: {},
+    ...facts,
+    // An older mod, which told no isPartial either, said false when it did not know.
+    isBusy: facts.isPartial === undefined ? facts.isBusy || null : facts.isBusy,
+    // Left out by an older mod, which tells no calls.
+    calls,
+    asking,
+    agents: runs.filter(run => isShown(run.kind)).map(run => ({ ...run, result: results[run.id] ?? '' })),
+    roster: withFiles(rosterOf(Object.values(roster)), facts.settings)
+      .filter(one => isShown(one.name))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  }
+  // Counted from all of them, so work handed to an agent that is left out is still waited for.
+  session.runs = runs
+  return session
+}
+
+const NEEDS = {
+  'permission prompt': 'Waiting for your approval',
+  'input needed': 'Waiting for your answer',
+  'dialog open': 'Waiting for you to close a dialog',
+  'goal proposal': 'Waiting for you to approve a goal',
+  'sandbox request': 'Waiting for you to allow access',
+  'worker request': "Waiting for your approval of an agent's request",
+}
+
+const nameOf = kind => kind.split(':').pop()
+
+/** The agents, by name, that one ('' is Claude) has handed work to that is not done. */
+const helpersOf = (id, runs) => runs.filter(run => isWaitedFor(run) && (run.parentId ?? '') === id)
+const namesOf = runs => runs.map(run => nameOf(run.kind))
+
+/** A description as the mod cuts it for a run's title. */
+const titleOf = detail => [...detail.trim()].slice(0, 80).join('')
+
+function waitingFor(names) {
+  const each = [...new Set(names)]
+  const last = each.pop()
+  return {
+    state: names.length > 1 ? `Waiting for ${names.length} agents` : names.length ? `Waiting for ${last}` : 'Waiting for an agent',
+    action: names.length ? `Waiting for ${each.length ? `${each.join(', ')} and ` : ''}${last} to finish` : '',
+    isWorking: false,
+  }
+}
+
+/** What one that has the turn is doing: its tool calls, thought between them, or a wait for its agents. */
+function doing(id, { calls, runs }) {
+  const own = calls?.[id] ?? []
+  // Beside another call, a wait for an agent is not all it does.
+  if (own.length > 0 && own.every(call => call.tool === 'Agent')) {
+    // The ones it holds for, told apart from those left in the background by their descriptions.
+    const titles = new Set(own.filter(call => call.detail).map(call => titleOf(call.detail)))
+    const helpers = helpersOf(id, runs)
+    return waitingFor(namesOf(titles.size ? helpers.filter(run => titles.has(run.title)) : helpers))
+  }
+  return { state: 'Working', action: own.map(sayCall).join(', ') || (calls ? 'Thinking' : ''), isWorking: true }
+}
+
+/** Claude's own state, word for word what it is doing now. */
+export function claudeOf(session) {
+  const { isStale, isBusy, state, runs } = session
+  if (isStale) return { state: 'Not responding', action: '', isWorking: false }
+  if (state?.status === 'waiting') {
+    return { state: 'Needs you', action: NEEDS[state.waitingFor] ?? 'Waiting for you', isWorking: false }
+  }
+  if (isBusy) return doing('', session)
+  const helpers = helpersOf('', runs)
+  if (helpers.length > 0) return waitingFor(namesOf(helpers))
+  if (state?.status === 'busy') {
+    // No turn heard of yet, and no agent to account for it: a turn from before the mod was loaded.
+    if (isBusy === null && !runs.some(isWaitedFor)) return doing('', session)
+    return { state: 'Waiting for background work', action: '', isWorking: false }
+  }
+  return { state: 'Ready', action: '', isWorking: false }
+}
+
+/** An agent's own state, word for word what it is doing now. */
+function runOf(run, session, now) {
+  if (session.isStale) return { state: 'Not responding', action: '', isWorking: false, isAsking: false }
+  const time = duration(now - run.startTime)
+  const helpers = namesOf(helpersOf(run.id, session.runs))
+  const isAsking = run.id in session.asking
+  const { state, action, isWorking } = isAsking
+    ? { state: 'Needs you', action: 'Waiting for your approval', isWorking: false }
+    : run.status === 'running'
+      ? doing(run.id, session)
+      : run.status === 'waiting' && helpers.length > 0
+        ? waitingFor(helpers)
+        : { state: wordFor(run.status), action: '', isWorking: run.status === 'pending' }
+  return { state: `${state} ${time}`, action, isWorking, isAsking }
+}
+
+/** 950, 76k, 1.2M */
+export const tokensOf = n =>
+  n < 1000 ? String(n) : n < 999_500 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1).replace('.0', '')}M`
+
+export const percentOf = share => (share > 0 && share < 1 ? '<1%' : `${Math.round(share)}%`)
+
+/** How much of the session's usage these runs are, by what each request is priced at. */
+function shareOf(runs, session) {
+  const total = session.usage.usd ?? 0
+  const own = runs.reduce((sum, run) => sum + (run.used?.usd ?? 0), 0)
+  return total > 0 ? Math.min(100, (own / total) * 100) : 0
+}
+
+/** What the known agents did not use; unknown where some were never seen. */
+export const claudeShare = session =>
+  !session.isPartial && (session.usage.usd ?? 0) > 0 ? 100 - shareOf(session.runs, session) : 0
+
+// The context's groups, as the desktop app has them. A kind not known goes with the first.
+const PARTS = [
+  { id: 'system', name: 'System', of: ['system_prompt', 'system_tools'] },
+  { id: 'mcp', name: 'MCP', of: ['mcp_tools', 'mcp_instructions'] },
+  { id: 'memory', name: 'Memory and agents', of: ['memory_files', 'custom_agents'] },
+  { id: 'skills', name: 'Skills', of: ['skills'] },
+  { id: 'messages', name: 'Messages', of: ['messages'] },
+]
+
+/** 950, 283.9K, 400K, 1M: as the desktop app writes them. */
+function figure(n) {
+  const short = (value, unit) => `${value.toFixed(1).replace('.0', '')}${unit}`
+  return n < 1000 ? String(n) : n < 999_950 ? short(n / 1e3, 'K') : short(n / 1e6, 'M')
+}
+
+/** What fills the context and when it compacts. */
+export function contextOf(session) {
+  const { parts, total, max, source, isOn } = session.usage.breakdown ?? {}
+  if (!max) {
+    // An older mod tells the model's full window, not where this session compacts: no percentage of it.
+    const { tokens } = session.usage.context ?? {}
+    return { used: tokens === undefined ? 'No reading yet' : `${tokensOf(tokens)} tokens used`, compactAt: 'Not known', parts: [] }
+  }
+  const sums = PARTS.map(() => 0)
+  for (const { id, tokens } of parts) sums[Math.max(0, PARTS.findIndex(part => part.of.includes(id)))] += tokens
+  // Over the window the bar is full, and each part is its share of what is in it.
+  const whole = Math.max(max, total, sums.reduce((all, one) => all + one, 0))
+  return {
+    percent: Math.round((total / max) * 100),
+    used: `${figure(total)} / ${figure(max)}`,
+    // A window someone chose is told bare.
+    compactAt: !isOn ? 'Off' : source === 'settings' || source === 'env' ? figure(max) : `Auto (${figure(max)})`,
+    parts: PARTS.map(({ id, name }, i) => ({
+      id,
+      name,
+      share: (sums[i] / whole) * 100,
+      note: `${name}: ${figure(sums[i])} tokens`,
+    })).filter((_, i) => sums[i] > 0),
+  }
+}
+
+/** The plan limits, for the meters. They are the account's, so any session's newest reading counts. */
+export function metersOf(session, sessions, now) {
+  const meters = []
+  const readings = sessions.flatMap(one => one.usage.rateLimits ?? [])
+  for (const [kind, name] of [['five_hour', '5-hour limit'], ['seven_day', 'Weekly limit'], ['spend_limit', 'Spend limit']]) {
+    const live = readings.filter(one => one.kind === kind && !(Date.parse(one.resetsAt) <= now))
+    // Within a window usage only grows, so of its readings the highest is the newest.
+    const [last] = live.sort((a, b) => (Date.parse(b.resetsAt) || 0) - (Date.parse(a.resetsAt) || 0) || b.percentUsed - a.percentUsed)
+    if (!last) continue
+    const at = new Date(last.resetsAt)
+    const isToday = at.toDateString() === new Date(now).toDateString()
+    const time = { hour: 'numeric', minute: '2-digit', ...(isToday ? {} : { weekday: 'short' }) }
+    const meter = { name, percent: last.percentUsed, note: last.resetsAt ? `resets ${at.toLocaleString([], time)}` : '' }
+    if (kind === 'five_hour' && last.resetsAt) {
+      // Counted up to the next second, so it reads 0:00 no sooner than the reset.
+      Object.assign(meter, { isTimer: true, note: `resets in ${duration(Math.ceil((at - now) / 1000) * 1000)}` })
+    }
+    meters.push(meter)
+  }
+  return meters
+}
+
+function agentOf({ name, description }, session, now) {
+  const runs = session.agents.filter(run => run.kind === name)
+  const active = runs
+    .filter(isActive)
+    .map(run => ({ ...run, now: runOf(run, session, now) }))
+    .sort((a, b) => b.now.isAsking - a.now.isAsking || b.now.isWorking - a.now.isWorking || a.startTime - b.startTime)
+  const [lead] = active
+  // An unknown end is 0, so those come last.
+  const past = runs.filter(run => !isActive(run)).sort((a, b) => b.endedAt - a.endedAt)
+  const last = past[0]
+  const isFresh = last !== undefined && last.endedAt > 0 && now - last.endedAt < DONE_FOR
+  const tokens = runs.reduce((sum, run) => sum + (run.tokens ?? 0), 0)
+  const share = shareOf(runs, session)
+  const kindOf = id => session.agents.find(one => one.id === id)?.kind
+  return {
+    id: name,
+    name: nameOf(name),
+    about: description,
+    model: engineOf(name, lead, session),
+    isOnline: lead !== undefined,
+    isFailed: !lead && isFresh && last.status === 'failed',
+    state: lead ? `${active.length > 1 ? `${active.length} at once, ` : ''}${lead.now.state}` : isFresh ? wordFor(last.status) : 'Offline',
+    task: lead ? active.map(run => run.title).join('; ') : last ? `Last: ${last.title}` : '',
+    action: lead ? lead.now.action : '',
+    tokens: tokens ? `${tokensOf(tokens)} tokens` : '',
+    share,
+    context: lead?.window && lead.tokens ? Math.min(100, (lead.tokens / lead.window) * 100) : undefined,
+    window: lead?.window,
+    active,
+    past,
+    // One route from each that gave it work it has not finished (undefined is Claude), moving while it works on it.
+    from: [...new Set(active.map(run => kindOf(run.parentId)))].map(kind => ({
+      kind,
+      isMoving: active.some(run => kindOf(run.parentId) === kind && run.now.isWorking),
+    })),
+  }
+}
+
+export function groupsOf(session, now) {
+  const listed = new Set(session.roster.map(one => one.name))
+  const extra = [...new Set(session.agents.map(run => run.kind))]
+    .filter(kind => kind && !listed.has(kind))
+    .sort()
+    .map(name => ({ name, source: 'other', description: '' }))
+  const all = [...session.roster, ...extra]
+  const lineOf = one =>
+    one.source === 'built-in' ? 'built-in' : one.source === 'plugin' || one.source === 'other' ? 'other' : 'yours'
+  return [
+    { line: 'yours', title: 'Your agents' },
+    { line: 'built-in', title: 'Built into Claude' },
+    { line: 'other', title: 'Other agents' },
+  ]
+    .map(group => ({
+      ...group,
+      agents: all.filter(one => lineOf(one) === group.line).map(one => agentOf(one, session, now)),
+    }))
+    .filter(group => group.agents.length > 0)
+}

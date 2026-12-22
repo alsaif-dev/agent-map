@@ -1,0 +1,656 @@
+/* A transit map: signage type (Bahnschrift is DIN, and ships with Windows), one color a line. */
+/* The built-in look. ui/themes.css, loaded after this, has the others; a swatch asks for this one by name. */
+:root,
+[data-theme='default'] {
+  --ground: light-dark(#e6eaee, #1f242c);
+  --plate: light-dark(#ffffff, #2a313b);
+  --edge: light-dark(#cbd3db, #3a434f);
+  --ink: light-dark(#1a212b, #eef2f6);
+  --soft: light-dark(#56616f, #a3afbd);
+  --blue: light-dark(#1963d0, #5a9cff);
+  --yellow: light-dark(#8a5f00, #f4bd3a);
+  --green: light-dark(#19784c, #4fc48a);
+  --red: light-dark(#bc392f, #ff8176);
+  --train: light-dark(#ffffff, #1f242c);
+}
+:root {
+  color-scheme: light dark;
+  --sign: Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif;
+  font: 14px/1.45 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--ground);
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+}
+/* ui/layout.js sets its zoom, so that all of it fits the window. */
+#app {
+  display: flex;
+  flex-direction: column;
+  /* The sides have room for the first column's lines. */
+  padding: 16px 24px;
+}
+header {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+button {
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+#sessions {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1;
+  gap: 4px 20px;
+  min-width: 0;
+}
+#sessions button {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 4px 0;
+  font-family: var(--sign);
+  font-size: 15px;
+  color: var(--soft);
+  border-bottom: 3px solid transparent;
+}
+#sessions button[aria-current] {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+#sessions span {
+  margin-left: 6px;
+  font: 12px 'Segoe UI', sans-serif;
+  color: var(--soft);
+}
+/* A sidebar name can be long: it is cut, and the tooltip has all of it. */
+#sessions .tab-name {
+  min-width: 0;
+  max-width: 24ch;
+  margin: 0;
+  overflow: hidden;
+  font: inherit;
+  color: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#pin,
+#settings {
+  flex: none;
+  padding: 5px;
+  line-height: 0;
+  color: var(--soft);
+  border-radius: 6px;
+}
+/* Beside the pin, closer than the header's gap. */
+#settings {
+  margin-left: -12px;
+}
+#pin path,
+#settings path,
+#settings circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+#pin[aria-pressed='true'] {
+  color: var(--ground);
+  background: var(--ink);
+}
+#pin[aria-pressed='true'] path {
+  fill: currentColor;
+}
+/* ui/main.js sets its top, under the button. */
+#settings-panel {
+  inset: 0 8px auto auto;
+  width: 260px;
+  max-width: calc(100% - 16px);
+  margin: 0;
+  padding: 12px 14px 14px;
+  overflow: auto;
+  color: var(--ink);
+  background: var(--plate);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+#settings-panel h2 {
+  font: 600 16px/1.2 var(--sign);
+}
+#settings-panel fieldset {
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+}
+#settings-panel legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--soft);
+}
+#settings-panel label {
+  position: relative;
+  cursor: pointer;
+}
+/* Out of sight but still the control: its label shows its state. */
+#settings-panel input {
+  position: absolute;
+  opacity: 0;
+}
+#settings-panel .modes {
+  display: flex;
+}
+.modes label {
+  flex: 1;
+  text-align: center;
+}
+.modes span {
+  display: block;
+  padding: 4px 8px;
+  border: 1px solid var(--edge);
+}
+.modes label:first-of-type span {
+  border-radius: 6px 0 0 6px;
+}
+.modes label:last-of-type span {
+  border-radius: 0 6px 6px 0;
+}
+.modes input:checked + span {
+  color: var(--plate);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.modes input:focus-visible + span {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+#settings-panel .themes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.themes label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 4px;
+  font-size: 13px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.themes label:has(input:checked) {
+  font-weight: 600;
+  border-color: var(--ink);
+}
+.themes label:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+/* Its data-theme gives it that theme's colors. */
+.swatch {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 5px 3px;
+  background: var(--ground);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+.swatch i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+.swatch i:nth-child(2) {
+  background: var(--yellow);
+}
+.swatch i:nth-child(3) {
+  background: var(--green);
+}
+#notice:not(:empty) {
+  padding: 24px 0;
+  max-width: 46ch;
+}
+
+#map {
+  position: relative;
+}
+#lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  /* Over the boxes, so a stop sits whole on the edge of its own. */
+  z-index: 1;
+  pointer-events: none;
+}
+#lines path {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.route {
+  stroke: var(--line);
+  stroke-width: 4;
+}
+.trains {
+  stroke: var(--train);
+  stroke-width: 2;
+  stroke-dasharray: 18 54;
+  animation: run 1s linear infinite;
+}
+@keyframes run {
+  from {
+    stroke-dashoffset: 72;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.stop {
+  fill: var(--line);
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+#claude {
+  position: relative;
+  padding: 14px 16px 16px;
+  color: var(--ground);
+  background: var(--ink);
+  border-radius: 6px;
+}
+#claude h1 {
+  font: 600 24px/1.1 var(--sign);
+}
+/* What was asked and, at its right, what is being done: one line, whether or not both are there. */
+#claude .now {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 6px;
+}
+#claude .task {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 15px;
+}
+#claude .now .action {
+  flex: none;
+  max-width: 60%;
+}
+#claude .model,
+#claude .action {
+  opacity: 0.72;
+}
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.head .model {
+  /* Where a row is too short, the model gives way before the name. */
+  flex: 0 1000 auto;
+  font-size: 13px;
+}
+.state {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+#groups {
+  display: flex;
+  align-items: flex-start;
+  gap: 28px;
+  padding-top: 26px;
+}
+.column {
+  flex: 1;
+  min-width: 0;
+}
+.group {
+  position: relative;
+}
+.group + .group {
+  margin-top: 26px;
+}
+[data-line='other'] {
+  --line: var(--green);
+}
+[data-line='yours'] {
+  --line: var(--blue);
+}
+[data-line='built-in'] {
+  --line: var(--yellow);
+}
+.group h2 {
+  margin-bottom: 10px;
+  font: 600 16px/1.2 var(--sign);
+  color: var(--line);
+}
+
+.agent {
+  position: relative;
+  background: var(--plate);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+.agent + .agent {
+  margin-top: 10px;
+}
+.agent > button {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 6px;
+}
+.agent .name {
+  font: 600 16px/1.25 var(--sign);
+}
+.agent .name,
+.agent .model,
+#app .action,
+.agent .task {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent .model {
+  color: var(--soft);
+}
+.agent .state,
+.agent .task {
+  color: var(--soft);
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--soft);
+}
+.foot .action {
+  flex: 1;
+  min-width: 0;
+}
+.fill,
+.used {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.agent .used {
+  color: var(--ink);
+}
+#claude .used {
+  opacity: 0.72;
+}
+/* One hue for all: the number beside each says how full it is. */
+.bar {
+  flex: none;
+  width: 64px;
+  height: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 3px;
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  background: var(--line, currentColor);
+  border-radius: 3px;
+}
+.bar.is-high > span {
+  background: var(--red);
+}
+#meters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  /* At the very bottom of the window, however little is above it. */
+  margin-top: auto;
+  padding-top: 14px;
+  font-size: 13px;
+}
+/* With no context block, the limits are laid out as the footer's own. */
+.limits {
+  display: contents;
+}
+/* The context on the left and the limits stacked on the right, both as tall as the taller. */
+#meters.has-context {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 1fr);
+  align-items: start;
+  /* Every line and bar has a set height, so the two sides line up row by row. */
+  line-height: 19px;
+}
+.has-context .limits {
+  display: block;
+  /* Two limits' worth, so one more or less moves nothing. */
+  min-height: 70px;
+}
+.pair {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.pair .size {
+  margin-left: auto;
+  color: var(--soft);
+  white-space: nowrap;
+}
+.pair .percent {
+  font-weight: 600;
+}
+/* Taller than the bar it draws, so that a part is easy to point at. */
+.track {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  height: 16px;
+}
+.track::before,
+.track > span::before {
+  content: '';
+  position: absolute;
+  inset: 5px 0;
+}
+.track::before {
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 3px;
+}
+.track > span {
+  position: relative;
+  flex: 0 1 0;
+  min-width: 2px;
+  --part: var(--soft);
+}
+.track > span::before {
+  background: var(--part);
+}
+.track > span:nth-child(1 of :not([hidden]))::before {
+  border-radius: 3px 0 0 3px;
+}
+.track > span:nth-last-child(1 of :not([hidden]))::before {
+  border-top-right-radius: 3px;
+  border-bottom-right-radius: 3px;
+}
+.track > [data-part='mcp'] {
+  --part: var(--green);
+}
+.track > [data-part='memory'] {
+  --part: color-mix(in oklab, var(--blue), var(--red));
+}
+.track > [data-part='skills'] {
+  --part: var(--yellow);
+}
+.track > [data-part='messages'] {
+  --part: var(--blue);
+}
+.meter {
+  display: flex;
+  /* Wide enough for a countdown on the same row as its limit. */
+  flex: 1 1 240px;
+  flex-wrap: wrap;
+  column-gap: 6px;
+}
+.meter .value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.meter .note {
+  margin-left: auto;
+  opacity: 0.72;
+}
+.meter .note.timer {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.meter .bar {
+  flex: 0 0 100%;
+  margin-block: 5px;
+}
+.agent .action {
+  font-size: 13px;
+  color: var(--soft);
+}
+.agent.is-online {
+  border-color: var(--line);
+}
+.agent.is-online > button {
+  padding-block: 12px 13px;
+}
+.agent.is-online .state {
+  font-weight: 600;
+  color: var(--line);
+}
+.agent.is-online .task {
+  margin-top: 4px;
+  font-size: 15px;
+  color: var(--ink);
+}
+.agent.is-failed .state,
+#detail .is-failed .state {
+  color: var(--red);
+}
+
+/* One line each, there or not: a tab with more to say must not push the map down. The tooltip has all of it. */
+#claude .task {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent:not(.is-online) .task {
+  display: none;
+}
+
+/* Where room is short, only what is going on now keeps its text. */
+.is-compact #claude {
+  padding-block: 9px 10px;
+}
+.is-compact .foot,
+.is-compact .meter .note:not(.timer) {
+  display: none;
+}
+.is-compact .agent > button {
+  padding-block: 4px 5px !important;
+}
+.is-compact .agent + .agent {
+  margin-top: 5px;
+}
+.is-compact .group + .group {
+  margin-top: 18px;
+}
+.is-compact .group h2 {
+  margin-bottom: 5px;
+}
+
+#detail {
+  position: fixed;
+  z-index: 2;
+  inset: 12px 12px 12px auto;
+  width: min(420px, 100% - 24px);
+  padding: 14px 16px;
+  overflow: auto;
+  background: var(--plate);
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+}
+#detail h2 {
+  font: 600 20px/1.2 var(--sign);
+}
+#detail .shut {
+  margin-left: auto;
+  padding: 2px 0;
+  text-decoration: underline;
+}
+#detail .about {
+  padding-block: 8px 12px;
+}
+#detail .about,
+#detail .model,
+#detail .state,
+#detail .result {
+  color: var(--soft);
+}
+#detail ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#detail .spent {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--soft);
+}
+#detail .run,
+#detail li {
+  padding: 9px 0;
+  border-top: 1px solid var(--edge);
+}
+#detail .result {
+  margin-top: 6px;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trains {
+    animation: none;
+  }
+}

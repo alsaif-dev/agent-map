@@ -1,0 +1,3 @@
+target/
+src-tauri/gen/
+mod/.claude-plugin/types/

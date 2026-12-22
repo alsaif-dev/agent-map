@@ -1,0 +1,13 @@
+{
+  "name": "agent-map",
+  "owner": {
+    "name": "alsaif-dev"
+  },
+  "plugins": [
+    {
+      "name": "session-panel",
+      "source": "./mod",
+      "description": "Shares what Claude and its agents are doing with the Agent Map app"
+    }
+  ]
+}

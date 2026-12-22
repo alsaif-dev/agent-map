@@ -1,0 +1,385 @@
+import type { AgentInfo, On } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+
+const START = { cwd: '/', surface: 'desktop', isInteractive: true } as const
+const USER = { plugin: 'user', tier: 'user' } as const
+
+const agent = (over: Partial<AgentInfo>): AgentInfo => ({
+  id: 'a1',
+  description: 'Find the login bug',
+  type: 'Explore',
+  status: 'running',
+  kind: 'local_agent',
+  taskStatus: 'running',
+  label: 'Find the login bug',
+  startTime: 0,
+  cwd: '/',
+  model: 'claude-haiku-5-5',
+  contextWindowSize: 200_000,
+  tokenCount: 50_000,
+  tokenSamples: [],
+  hasRow: true,
+  ...over,
+})
+
+function engine(on: On, list: () => AgentInfo[], id = () => 's-1', usd = () => 2) {
+  const files = new Map<string, string>()
+  /** What the context is read from, and how often it was broken down. */
+  const window = { tokens: 50_000, model: 'claude-opus-5-6', asked: [] as unknown[], isBroken: false }
+  const clock = mock.clock(on)
+  mock.env(on, { USERPROFILE: 'C:/home' })
+  on('session.id', () => ({ value: id() }))
+  on('session.root', () => ({ value: 'C:/work/shop' }))
+  on('session.model', () => ({ value: window.model }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  on('fs.write', (_, e) => {
+    files.set(e.path.replace(/\\/g, '/'), e.text)
+    return { value: undefined }
+  })
+  on('fs.remove', (_, e) => {
+    files.delete(e.path.replace(/\\/g, '/'))
+    return { value: undefined }
+  })
+  on('agent.list', () => ({ value: list() }))
+  on('agent.offer', () => ({ isOffered: true }))
+  on('agent.report', (_, e) => ({ text: e.text.replace('hunter2', '***') }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('session.usage', (_, e) => {
+    const context = { window: 200_000, tokens: window.tokens, percent: 25 }
+    const value = { startedAt: 0, context, rateLimits: [], cost: { usd: usd() } }
+    if (!e.breakdown) return { value }
+    window.asked.push(e.breakdown)
+    if (window.isBroken) throw new Error('no breakdown')
+    const row = (id: string, kind: string, tokens: number) => ({ id, kind, tokens, name: 'private', color: 'x', isDeferred: false })
+    const breakdown = {
+      categories: [row('messages', 'used', window.tokens), row('free_space', 'free', 1), row('mcp_tools_deferred', 'deferred', 2)],
+      totalTokens: window.tokens,
+      rawMaxTokens: 400_000,
+      autocompactSource: 'auto',
+      isAutoCompactEnabled: true,
+      memoryFiles: [{ path: 'private', tokens: 1 }],
+    }
+    return { value: { ...value, context: { ...context, breakdown } } } as never
+  })
+  on('session.state', (_, e) => ({ status: e.status }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: null, usage: null }
+  })
+  // A call described 'no' is refused; 'wait' runs until released.
+  const held: (() => void)[] = []
+  on('tool.check', (_, e) => ({ decision: (e.input as { description?: string }).description === 'no' ? 'deny' : 'allow' }))
+  on('tool.run', async (_, e) => {
+    if ((e as { description?: string }).description?.startsWith('wait')) await new Promise<void>(done => held.push(done))
+    return { result: {} }
+  })
+  // What a settings hook beneath answers: nothing, unless the request is described 'hooked'.
+  on('classic.PermissionRequest', (_, e) =>
+    (e.tool_input as { description?: string }).description === 'hooked' ? { decision: { behavior: 'allow' as const } } : {},
+  )
+  for (const event of ['PostToolUse', 'PostToolUseFailure', 'PermissionDenied'] as const) {
+    on(`classic.${event}`, () => ({}))
+  }
+  /** What the app would read now. */
+  const shared = () => JSON.parse([...files.values()][0] ?? '{}')
+  return { clock, files, shared, held, window }
+}
+
+test('an agent goes from working to finished, and stays once it leaves the list', async ($, on) => {
+  const usage = [
+    { model: 'x', input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100, cache_creation_input_tokens: 20 },
+  ]
+  let list = [agent({ effort: 'high', usage, cost: { usd: 0.5 } })]
+  const { clock, shared } = engine(on, () => list)
+  await $.session.start(START)
+  await clock.advance(65_000)
+  expect(shared().cwd).toBe('C:/work/shop')
+  expect(shared().agents.a1.status).toBe('running')
+  expect(shared().agents.a1.model).toBe('claude-haiku-5-5')
+  expect(shared().agents.a1.effort).toBe('high')
+  expect(shared().agents.a1.used).toEqual({ input: 30, cached: 100, output: 5, usd: 0.5 })
+  expect(shared().usage.context.percent).toBe(25)
+  expect(shared().agents.a1.endedAt).toBe(0)
+
+  list = []
+  await clock.advance(1_000)
+  expect(shared().agents.a1.status).toBe('completed')
+  expect(shared().agents.a1.endedAt).toBe(66_000)
+})
+
+test('shares the task, the roster and results, but no command', async ($, on) => {
+  const { clock, files, shared } = engine(on, () => [])
+  await $.session.start(START)
+  await $.prompt.submit({ text: `${'a'.repeat(159)}😀 more`, wait: true, origin: { kind: 'sdk' } })
+  await $.prompt.submit({ text: 'background job done', wait: true, origin: { kind: 'task-notification' } })
+  await $.agent.offer({ agent: 'builder', description: 'Builds', source: 'userSettings', provider: USER })
+  await $.agent.report({ agentId: 'a1', subagentType: 'x', provider: USER, status: 'completed', text: 'Found hunter2' })
+  // With many MCP tools connected, the call's own overloads are too deep for tsc.
+  const call = $.tool.call as unknown as (input: object) => Promise<unknown>
+  await call({ tool: 'Bash', command: 'curl -H secret', description: 'Check the site' })
+  await call({ tool: 'mcp__x__send', description: 'secret', file_path: 'secret', agentId: 'a1' })
+  await clock.advance(1_000)
+
+  expect(shared().task).toBe(`${'a'.repeat(159)}😀`)
+  expect(shared().roster.builder.description).toBe('Builds')
+  expect(shared().results.a1).toBe('Found ***')
+  expect([...files.values()].join('').includes('secret')).toBe(false)
+})
+
+test('only the main loop makes Claude busy', async ($, on) => {
+  const { clock, shared } = engine(on, () => [])
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't1', agentId: 'a1' })
+  await clock.advance(1_000)
+  expect(shared().isBusy).toBe(null)
+  await $.turn.start({ text: 'go', turnId: 't2' })
+  await clock.advance(1_000)
+  expect(shared().isBusy).toBe(true)
+})
+
+test('writes on a change or every five seconds, and follows a /clear until the end', async ($, on) => {
+  let id = 's-1'
+  const { clock, files, shared } = engine(on, () => [agent({})], () => id)
+  await $.session.start(START)
+  await clock.advance(1_000)
+  const at = shared().updatedAt
+  await clock.advance(3_000)
+  expect(shared().updatedAt).toBe(at)
+  await clock.advance(3_000)
+  expect(shared().updatedAt > at).toBe(true)
+
+  await $.session.end({ reason: 'clear', sessionId: 's-1', resume: { id: 's-1' } })
+  await clock.advance(1_000)
+  expect(files.size).toBe(0)
+  id = 's-2'
+  await clock.advance(1_000)
+  expect([...files.keys()]).toEqual(['C:/home/.agent-map/sessions/s-2.json'])
+
+  await $.session.end({ reason: 'other', sessionId: 's-2', resume: { id: 's-2' } })
+  await clock.advance(10_000)
+  expect(files.size).toBe(0)
+})
+
+type Engine = import('claude-code/testing').Engine
+
+/** Raises a call; with many MCP tools connected, its own overloads are too deep for tsc. */
+const caller = ($: Engine) => $.tool.call as unknown as (input: object) => Promise<unknown>
+
+/** The calls shared as running, without their ids. */
+const running = (calls: Record<string, { tool: string; detail: string }[]>, id = '') =>
+  (calls[id] ?? []).map(({ tool, detail }) => [tool, detail])
+
+/** What the classic events after a call are told, for the call shared at `at`. */
+const over = (calls: Record<string, { id: string }[]>, description: string, agentId = '', at = 0) => ({
+  tool_name: 'Bash',
+  tool_input: { command: 'x', description },
+  tool_use_id: calls[agentId]?.[at]?.id ?? '',
+  ...(agentId ? { agent_id: agentId } : {}),
+})
+
+const step = async ($: Engine, agentId?: string) => {
+  const stream = $.turn.step({ turnId: 't1', index: 1, model: 'x', messageCount: 1, ...(agentId ? { agentId } : {}) })
+  for await (const _ of stream) void _
+}
+
+test('parallel calls are shared while they run, each ended by its own id', async ($, on) => {
+  const { clock, shared, held } = engine(on, () => [])
+  await $.session.start(START)
+  const call = caller($)
+  const all = [
+    call({ tool: 'Bash', command: 'secret', description: 'wait one' }),
+    call({ tool: 'Bash', command: 'secret', description: 'wait two' }),
+    call({ tool: 'Bash', command: 'secret', description: 'wait there', agentId: 'a1' }),
+  ]
+  await clock.advance(1_000)
+  expect(running(shared().calls)).toEqual([['Bash', 'wait one'], ['Bash', 'wait two']])
+  expect(running(shared().calls, 'a1')).toEqual([['Bash', 'wait there']])
+
+  await $.classic.PostToolUse({ ...over(shared().calls, 'wait two', '', 1), tool_response: {} })
+  await $.classic.PostToolUseFailure({ ...over(shared().calls, 'wait there', 'a1'), error: 'no' })
+  await clock.advance(1_000)
+  expect(running(shared().calls)).toEqual([['Bash', 'wait one']])
+  expect(running(shared().calls, 'a1')).toEqual([])
+  held.forEach(done => done())
+  await Promise.all(all)
+})
+
+test('a refused call is not listed, and a turn or step ends what was left', async ($, on) => {
+  const { clock, shared } = engine(on, () => [])
+  await $.session.start(START)
+  const call = caller($)
+  await call({ tool: 'Bash', command: 'x', description: 'no' })
+  await clock.advance(1_000)
+  expect(running(shared().calls)).toEqual([])
+
+  // No end is told of these.
+  await call({ tool: 'Bash', command: 'x', description: 'left' })
+  await call({ tool: 'Bash', command: 'x', description: 'left', agentId: 'a1' })
+  await call({ tool: 'Bash', command: 'x', description: 'left', agentId: 'a2' })
+  await clock.advance(1_000)
+  await $.classic.PermissionDenied({ ...over(shared().calls, 'left', 'a2'), reason: 'no' })
+  await step($, 'a1')
+  await clock.advance(1_000)
+  expect(running(shared().calls, 'a2')).toEqual([])
+  expect(running(shared().calls, 'a1')).toEqual([])
+  expect(running(shared().calls)).toEqual([['Bash', 'left']])
+
+  await $.turn.start({ text: 'go', turnId: 't2' })
+  await call({ tool: 'Bash', command: 'x', description: 'left', agentId: 'a1' })
+  await clock.advance(1_000)
+  expect(running(shared().calls)).toEqual([])
+  await call({ tool: 'Bash', command: 'x', description: 'left' })
+  await $.turn.complete({ turnId: 't1', agentId: 'a1', reason: 'aborted', answer: '', durationMs: 1, isAborted: true } as never)
+  await $.turn.complete({ turnId: 't2', reason: 'answer', answer: '', durationMs: 1 } as never)
+  await clock.advance(1_000)
+  expect(running(shared().calls, 'a1')).toEqual([])
+  expect(running(shared().calls)).toEqual([])
+})
+
+test("an agent's asking is shared until its call ends or nothing waits", async ($, on) => {
+  const { clock, files, shared } = engine(on, () => [])
+  await $.session.start(START)
+  const ask = (agent_id?: string) =>
+    $.classic.PermissionRequest({
+      tool_name: 'Bash',
+      tool_input: { command: 'secret', description: 'Push it' },
+      ...(agent_id ? { agent_id } : {}),
+    })
+  await ask()
+  await ask('a1')
+  await clock.advance(1_000)
+  expect(shared().asking).toEqual({ a1: { tool: 'Bash', detail: 'Push it' } })
+  expect([...files.values()].join('').includes('secret')).toBe(false)
+
+  const done = { tool_name: 'Bash', tool_use_id: 'u1', tool_response: {}, agent_id: 'a1' }
+  // The same tool and description, but another call.
+  await $.classic.PostToolUse({ ...done, tool_input: { command: 'other', description: 'Push it' } })
+  await clock.advance(1_000)
+  expect(Object.keys(shared().asking)).toEqual(['a1'])
+  await $.classic.PostToolUse({ ...done, tool_input: { command: 'secret', description: 'Push it' } })
+  await clock.advance(1_000)
+  expect(shared().asking).toEqual({})
+
+  await ask('a1')
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+  await clock.advance(1_000)
+  expect(Object.keys(shared().asking)).toEqual(['a1'])
+  await $.session.state({ status: 'busy' })
+  await clock.advance(1_000)
+  expect(shared().asking).toEqual({})
+})
+
+test('a request a settings hook answers asks nothing of the person', async ($, on) => {
+  const { clock, shared } = engine(on, () => [])
+  await $.session.start(START)
+  const answer = await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { description: 'hooked' }, agent_id: 'a1' })
+  expect(answer.decision).toEqual({ behavior: 'allow' })
+  await clock.advance(1_000)
+  expect(shared().asking).toEqual({})
+})
+
+test('a step of the main loop makes Claude busy, one of an agent does not', async ($, on) => {
+  const { clock, shared } = engine(on, () => [])
+  await $.session.start(START)
+  await step($, 'a1')
+  await clock.advance(1_000)
+  expect(shared().isBusy).toBe(null)
+  await step($)
+  await clock.advance(1_000)
+  expect(shared().isBusy).toBe(true)
+})
+
+test('usage is partial when the session had already spent, anew after a /clear', async ($, on) => {
+  let usd = 2
+  let id = 's-1'
+  const { clock, shared } = engine(on, () => [], () => id, () => usd)
+  await $.session.start(START)
+  await clock.advance(1_000)
+  expect(shared().isPartial).toBe(true)
+
+  usd = 0
+  await $.session.end({ reason: 'clear', sessionId: 's-1', resume: { id: 's-1' } })
+  id = 's-2'
+  await clock.advance(1_000)
+  usd = 3
+  await clock.advance(5_000)
+  expect(shared().isPartial).toBe(false)
+})
+
+test('an agent finished when first seen has no known end', async ($, on) => {
+  let list = [agent({ status: 'completed' }), agent({ id: 'a2' })]
+  const { clock, shared } = engine(on, () => list)
+  await $.session.start(START)
+  await clock.advance(2_000)
+  expect(shared().agents.a1.endedAt).toBe(0)
+  list = [agent({ status: 'completed' }), agent({ id: 'a2', status: 'failed' })]
+  await clock.advance(1_000)
+  expect(shared().agents.a2.endedAt).toBe(3_000)
+  list = []
+  await clock.advance(1_000)
+  expect(shared().agents.a1.endedAt).toBe(0)
+  expect(shared().agents.a1.status).toBe('completed')
+  expect(shared().agents.a2.endedAt).toBe(3_000)
+})
+
+test('the context is broken down only when it can have changed', async ($, on) => {
+  const { clock, files, shared, window } = engine(on, () => [])
+  await $.session.start(START)
+  await clock.advance(20_000)
+  expect(window.asked).toEqual(['summary'])
+  expect(shared().usage.breakdown).toEqual({
+    parts: [{ id: 'messages', tokens: 50_000 }],
+    total: 50_000,
+    max: 400_000,
+    source: 'auto',
+    isOn: true,
+  })
+  expect([...files.values()].join('').includes('private')).toBe(false)
+
+  window.tokens = 60_000
+  await clock.advance(1_000)
+  expect(window.asked.length).toBe(2)
+  expect(shared().usage.breakdown.total).toBe(60_000)
+  window.model = 'claude-sonnet-5-6'
+  await clock.advance(1_000)
+  expect(window.asked.length).toBe(3)
+  await clock.advance(29_000)
+  expect(window.asked.length).toBe(3)
+  await clock.advance(1_000)
+  expect(window.asked.length).toBe(4)
+})
+
+test('a breakdown that fails leaves the rest shared, and /clear drops the old one', async ($, on) => {
+  let id = 's-1'
+  const { clock, shared, window } = engine(on, () => [], () => id)
+  await $.session.start(START)
+  await clock.advance(1_000)
+  expect(shared().usage.breakdown.total).toBe(50_000)
+
+  window.isBroken = true
+  await $.session.end({ reason: 'clear', sessionId: 's-1', resume: { id: 's-1' } })
+  id = 's-2'
+  await clock.advance(1_000)
+  expect(shared().sessionId).toBe('s-2')
+  expect(shared().usage.context.tokens).toBe(50_000)
+  expect(shared().usage.breakdown).toBe(undefined)
+  // Not asked again each second.
+  const asked = window.asked.length
+  await clock.advance(5_000)
+  expect(window.asked.length).toBe(asked)
+})
+
+test('keeps only the latest results', async ($, on) => {
+  let list = Array.from({ length: 80 }, (_, i) => agent({ id: `a${i}` }))
+  const { clock, shared } = engine(on, () => list)
+  await $.session.start(START)
+  for (const { id } of list) {
+    await $.agent.report({ agentId: id, subagentType: 'x', provider: USER, status: 'completed', text: 'Done' })
+  }
+  list = []
+  await clock.advance(1_000)
+  expect(Object.keys(shared().agents).length).toBe(80)
+  expect(Object.keys(shared().results).length).toBe(60)
+})
