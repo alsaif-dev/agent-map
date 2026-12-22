@@ -538,7 +538,8 @@ function drawHistory() {
   const isOneDay = bars.length < 2
   const chart = historyPanel.querySelector('.by-day')
   chart.hidden = isOneDay || total === 0
-  const counted = isOneDay && period > 1 ? ` Counted since ${dayName(dayOf(since))}.` : ''
+  // Not said of a day yet to come, as after the clock was set back.
+  const counted = isOneDay && period > 1 && since <= Date.now() ? ` Counted since ${dayName(dayOf(since))}.` : ''
   setText(historyPanel.querySelector('.note'), `Shares are by estimated price.${counted}`)
   const key = JSON.stringify([bars, who])
   if (historyPanel.dataset.key === key) return

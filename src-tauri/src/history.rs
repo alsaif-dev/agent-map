@@ -115,7 +115,7 @@ impl Store {
         }
     }
 
-    fn keep(&mut self, text: String) -> io::Result<()> {
+    pub(crate) fn keep(&mut self, text: String) -> io::Result<()> {
         self.pending = Some(text);
         self.flush_due()
     }

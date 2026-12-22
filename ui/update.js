@@ -19,8 +19,8 @@ export function viewOf({ step, version, percent, kind, detail }) {
   if (step === 'downloading') return { ...view, status: `Downloading version ${version}…`, button: 'Downloading…' }
   if (step === 'installing') return { ...view, status: 'Installing. Agent Map closes and opens again.', button: 'Installing…' }
   if (step !== 'failed') return view
-  // Before the first release there is nothing wrong.
-  if (kind === 'unpublished') return { ...view, status: 'No updates have been published yet.' }
+  // No error: before the first release this is how it is.
+  if (kind === 'unpublished') return { ...view, status: 'No update was found online. Try again later.' }
   return { ...view, error: FAILURES[kind] ?? `The update could not be installed: ${detail}`, button: 'Try again' }
 }
 
@@ -32,7 +32,7 @@ export function createUpdates({ invoke, Channel }, onChange) {
     onChange(state)
   }
 
-  const failed = (cause, version) => set({ step: 'failed', version, kind: cause?.kind, detail: cause?.detail ?? String(cause) })
+  const failed = cause => set({ step: 'failed', kind: cause?.kind, detail: cause?.detail ?? String(cause) })
 
   async function check() {
     set({ step: 'checking' })
@@ -57,17 +57,19 @@ export function createUpdates({ invoke, Channel }, onChange) {
     try {
       await invoke('update_install', { progress })
     } catch (cause) {
-      failed(cause, version)
+      failed(cause)
     }
   }
 
   return {
     state: () => state,
-    /** The one button: it checks, installs what was found, or tries the failed one of the two again. */
+    /**
+     * The one button: it installs what a check has just found, and else checks. So a failed install is tried
+     * again from a new check, as the release may have been replaced, and installing takes its own press.
+     */
     press() {
       if (BUSY.has(state.step)) return
-      const isFound = state.step === 'available' || (state.step === 'failed' && state.version !== undefined && state.kind !== 'signature' && state.kind !== 'noKey')
-      return isFound ? install() : check()
+      return state.step === 'available' ? install() : check()
     },
   }
 }

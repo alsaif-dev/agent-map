@@ -75,25 +75,29 @@ test('each failed check says why, and pressing again checks again', async () => 
   }
 })
 
-test('nothing published yet is no error', async () => {
+test('an answer with no update in it is no error', async () => {
   const { press } = setup()
   const view = await press({ kind: 'unpublished', detail: 'x' }, 'reject')
-  assert.deepEqual([view.status, view.error, view.button], ['No updates have been published yet.', '', 'Check for updates'])
+  // Also what a busy or refusing server, or a proxy, gets: the words must be true of those too.
+  assert.deepEqual([view.status, view.error, view.button], ['No update was found online. Try again later.', '', 'Check for updates'])
 })
 
-test('a failed install says nothing was installed; only a new look follows a refusal', async () => {
-  for (const [kind, words, next] of [
-    ['download', /download failed. Nothing was installed/, 'update_install'],
-    ['signature', /signature was refused. Nothing was installed/, 'update_check'],
-    ['noKey', /no signing key.*Nothing was installed/, 'update_check'],
-    ['install', /could not be installed: disk full/, 'update_install'],
+test('a failed install says nothing was installed; trying again looks again first', async () => {
+  for (const [kind, words] of [
+    ['download', /download failed. Nothing was installed/],
+    ['signature', /signature was refused. Nothing was installed/],
+    ['noKey', /no signing key.*Nothing was installed/],
+    ['install', /could not be installed: disk full/],
   ]) {
     const { press, asked } = setup()
     await press('1.2.0')
     const view = await press({ kind, detail: 'disk full' }, 'reject')
     assert.match(view.error, words)
     assert.equal(view.button, 'Try again')
+    // The release may have been replaced meanwhile, and installing what is there now is asked for anew.
+    const found = await press('1.2.1')
+    assert.deepEqual([asked().at(-1), found.button], ['update_check', 'Update and restart'], kind)
     await press(null)
-    assert.equal(asked().at(-1), next, kind)
+    assert.equal(asked().at(-1), 'update_install', kind)
   }
 })

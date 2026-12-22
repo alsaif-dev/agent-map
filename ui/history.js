@@ -195,7 +195,8 @@ export function summaryOf(saved, { period, project }, now) {
     isEmpty: projects.length === 0,
     projects,
     since: history.since,
-    bars: bars.filter(bar => bar.day >= since),
+    // Today always: a clock may have been set back to before the counting began.
+    bars: bars.filter(bar => bar.day >= since || bar.day === dayOf(now)),
     total,
     agentShare: share(bars.reduce((sum, bar) => sum + bar.agents, 0)),
     who: [...sums]

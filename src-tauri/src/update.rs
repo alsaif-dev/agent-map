@@ -73,7 +73,7 @@ pub struct Progress {
 
 fn check_failure(error: Error) -> Failure {
     let kind = match &error {
-        // Also any other answer that is no success: the plugin does not tell them apart.
+        // Any answer that is no success: a 404, but also a busy server's or a proxy's.
         Error::ReleaseNotFound => "unpublished",
         Error::Reqwest(cause) if !cause.is_decode() => "offline",
         _ => "unreadable",
@@ -95,7 +95,10 @@ fn download_failure(error: Error) -> Failure {
 
 /// The newer version there is, or none.
 async fn look<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, Failure> {
-    let updater = app.updater_builder().timeout(CHECK).build();
+    // The plugin's own step before the installer's start hides every window, which would leave the app
+    // unseen where the start then fails. Nothing has to be done there: it is replaced with nothing.
+    let builder = app.updater_builder().on_before_exit(|| {});
+    let updater = builder.timeout(CHECK).build();
     let found = updater.map_err(check_failure)?.check().await;
     found.map_err(check_failure)
 }
@@ -108,7 +111,10 @@ async fn fetch<R: Runtime>(
 ) -> Result<Vec<u8>, Failure> {
     // With no key nothing can pass the check: said at once, not after the download.
     let key = app.config().plugins.0.get("updater");
-    if key.and_then(|one| one["pubkey"].as_str()).is_none_or(str::is_empty) {
+    if key
+        .and_then(|one| one["pubkey"].as_str())
+        .is_none_or(str::is_empty)
+    {
         return Err(Failure::new("noKey", "there is no signing key"));
     }
     update.timeout = Some(DOWNLOAD);
@@ -132,6 +138,20 @@ async fn fetch<R: Runtime>(
     bytes.map_err(download_failure)
 }
 
+/// Saves the history and then launches the installer, which where it starts ends the app at once, with
+/// nothing run on the way out. Where it does not start, the app carries on and says so.
+fn hand_over(
+    store: &Mutex<history::Store>,
+    launch: impl FnOnce() -> Result<(), String>,
+) -> Result<(), Failure> {
+    store
+        .lock()
+        .map_err(|e| Failure::new("install", e))?
+        .flush()
+        .map_err(|e| Failure::new("install", format!("could not save the usage history: {e}")))?;
+    launch().map_err(|e| Failure::new("install", e))
+}
+
 #[tauri::command]
 pub fn update_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
@@ -146,7 +166,10 @@ pub async fn update_check(
     let _one = updates.claim()?;
     let found = look(&app).await?;
     let version = found.as_ref().map(|update| update.version.clone());
-    *updates.found.lock().map_err(|e| Failure::new("offline", e))? = found;
+    *updates
+        .found
+        .lock()
+        .map_err(|e| Failure::new("offline", e))? = found;
     Ok(version)
 }
 
@@ -171,15 +194,9 @@ pub async fn update_install(
         total: Some(bytes.len() as u64),
         is_installing: true,
     });
-    // The installer's start ends the app at once, with nothing run on the way out.
-    app.state::<Mutex<history::Store>>()
-        .lock()
-        .map_err(|e| Failure::new("install", e))?
-        .flush()
-        .map_err(|e| Failure::new("install", format!("could not save the usage history: {e}")))?;
-    update
-        .install(bytes)
-        .map_err(|error| Failure::new("install", error))
+    hand_over(&app.state::<Mutex<history::Store>>(), || {
+        update.install(bytes).map_err(|error| error.to_string())
+    })
 }
 
 #[cfg(test)]
@@ -289,13 +306,19 @@ mod tests {
 
     #[test]
     fn tells_apart_nothing_published_nonsense_and_no_answer() {
-        assert_eq!(found(&serve(|_, _| (404, String::new()))), Err("unpublished"));
+        assert_eq!(
+            found(&serve(|_, _| (404, String::new()))),
+            Err("unpublished")
+        );
         for body in ["<html>", "{}", r#"{"version":"soon","platforms":{}}"#] {
             let base = serve(move |_, _| (200, body.into()));
             assert_eq!(found(&base), Err("unreadable"), "{body}");
         }
         // A port just given up, where nothing listens.
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
         assert_eq!(found(&format!("http://{port}")), Err("offline"));
     }
 
@@ -307,13 +330,38 @@ mod tests {
         // An old, well signed installer passed off as a newer one.
         assert_eq!(fetched(&release("9.9.10", FILE), KEY), Err("signature"));
         assert_eq!(fetched(&release("9.9.9", ""), KEY), Err("download"));
-        assert_eq!(fetched(&release("9.9.9", FILE), "nonsense"), Err("signature"));
+        assert_eq!(
+            fetched(&release("9.9.9", FILE), "nonsense"),
+            Err("signature")
+        );
     }
 
     #[test]
     fn without_a_key_it_still_looks_and_installs_nothing() {
         let base = release("9.9.9", FILE);
         assert_eq!(fetched(&base, ""), Err("noKey"));
+    }
+
+    #[test]
+    fn saves_the_history_before_the_installer_starts_and_tells_when_it_does_not() {
+        let folder = std::env::temp_dir().join(format!("agent-map-update-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let store = Mutex::new(history::Store::new(folder.clone()));
+        // The second is not written yet: at least ten seconds lie between two writes.
+        for text in ["first", "last"] {
+            store.lock().unwrap().keep(text.into()).unwrap();
+        }
+        let failed = hand_over(&store, || {
+            let saved = std::fs::read_to_string(folder.join("history.json")).unwrap();
+            assert_eq!(saved, "last");
+            Err("refused to start".into())
+        })
+        .unwrap_err();
+        assert_eq!(
+            (failed.kind, &*failed.detail),
+            ("install", "refused to start")
+        );
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

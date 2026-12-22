@@ -138,4 +138,6 @@ test('the days shown start where the counting did, within the period', () => {
   // A day kept from before the time it says counting began is still shown.
   const older = { ...emptyHistory(NOW), days: { [dayOf(NOW - 2 * DAY)]: { shop: { '': { usd: 1, tokens: 0 } } } } }
   assert.equal(bars(older, 7).length, 3)
+  // The clock set back to before counting began.
+  assert.deepEqual(bars(emptyHistory(NOW + 3 * DAY), 7).map(bar => bar.day), [dayOf(NOW)])
 })
