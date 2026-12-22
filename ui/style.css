@@ -971,3 +971,33 @@ html.is-mini {
 #mini-view #usage {
   display: none;
 }
+
+/* The connection to Claude Code. */
+.claude p {
+  margin-bottom: 6px;
+}
+.claude button {
+  margin: 0 6px 4px 0;
+}
+.claude pre {
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  font: 12px/1.5 Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+.claude .error {
+  color: var(--red);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+#offer {
+  max-width: 46ch;
+}
+/* The notice above has its own room below. */
+#notice:not(:empty) + #offer:not([hidden]) {
+  margin-top: -12px;
+}

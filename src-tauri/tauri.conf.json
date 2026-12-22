@@ -11,5 +11,14 @@
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost"
     }
   },
-  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.ico"],
+    "resources": {
+      "../.claude-plugin/marketplace.json": "claude/.claude-plugin/marketplace.json",
+      "../mod/.claude-plugin/plugin.json": "claude/mod/.claude-plugin/plugin.json",
+      "../mod/hooks/hooks.json": "claude/mod/hooks/hooks.json",
+      "../mod/hooks/register.ts": "claude/mod/hooks/register.ts"
+    }
+  }
 }

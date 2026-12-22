@@ -36,6 +36,7 @@
         </button>
       </header>
       <p id="notice" role="status"></p>
+      <div id="offer" class="claude" hidden></div>
       <main id="map" hidden>
         <svg id="lines" aria-hidden="true"></svg>
         <section id="claude" aria-label="Claude">
@@ -116,6 +117,10 @@
         <legend>Opening</legend>
         <label><input type="checkbox" id="autostart" />Start with Windows</label>
         <p id="autostart-error" role="alert" hidden></p>
+      </fieldset>
+      <fieldset>
+        <legend>Claude Code</legend>
+        <div id="claude-code" class="claude"></div>
       </fieldset>
       <fieldset class="saved">
         <legend>Saved data</legend>

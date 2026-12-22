@@ -1,0 +1,435 @@
+//! Connects the app's own copy of the mod to Claude Code, by Claude Code's own `claude plugin`
+//! commands. Nothing is changed but when asked to.
+
+use std::{
+    env,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{mpsc, Mutex},
+    thread,
+    time::{Duration, Instant},
+};
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::Manager;
+
+const PLUGIN: &str = "session-panel@agent-map";
+const MARKETPLACE: &str = "agent-map";
+/// Long enough for a cold start of `claude` on a busy PC.
+const LOOK: Duration = Duration::from_secs(30);
+const CHANGE: Duration = Duration::from_secs(90);
+
+/// One change at a time.
+static BUSY: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum State {
+    /// There is no `claude` command.
+    NotFound,
+    NotConnected,
+    Connected,
+    TurnedOff,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Status {
+    state: State,
+    /// Where the connected copy is read from.
+    folder: Option<String>,
+    /// Whether that is this app's own copy.
+    ours: bool,
+    /// Where this app's own copy is, for the commands to run by hand.
+    own: String,
+}
+
+/// What `claude` says of the two things that make a connection.
+#[derive(Debug, Default, PartialEq)]
+struct Found {
+    /// The marketplace's source, as `marketplace add` takes it. None where there is none of the name.
+    source: Option<String>,
+    /// Whether the plugin is installed, and then whether it is on.
+    enabled: Option<bool>,
+}
+
+/// A path as people and other programs write it, without Windows' prefix for long ones.
+fn plain(path: &str) -> String {
+    match path.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => path.strip_prefix(r"\\?\").unwrap_or(path).to_string(),
+    }
+}
+
+fn is_same_folder(one: &str, other: &str) -> bool {
+    let told = |path: &str| {
+        // As it is on the disk, where it is there, so that a short name is no other folder.
+        let path = std::fs::canonicalize(path)
+            .map(|real| real.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| path.to_string());
+        plain(&path)
+            .replace('/', r"\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
+    told(one) == told(other)
+}
+
+/// The list in a command's output, which a warning may stand before.
+fn list_in(output: &str) -> Result<Vec<Value>, String> {
+    output
+        .match_indices('[')
+        .find_map(|(at, _)| serde_json::from_str(output[at..].trim()).ok())
+        .ok_or_else(|| format!("claude told no list: {}", output.trim()))
+}
+
+fn found_in(plugins: &[Value], marketplaces: &[Value]) -> Found {
+    let source = marketplaces
+        .iter()
+        .find(|one| one["name"] == MARKETPLACE)
+        .and_then(|one| {
+            ["path", "repo", "url", "installLocation"]
+                .iter()
+                .find_map(|key| one[*key].as_str())
+        })
+        .map(plain);
+    // Only the person's own, which is the one this app installs.
+    let enabled = plugins
+        .iter()
+        .find(|one| one["id"] == PLUGIN && one["scope"] == "user")
+        .map(|one| one["enabled"] == true);
+    Found { source, enabled }
+}
+
+fn status_of(found: &Found, own: &str) -> Status {
+    let folder = found.enabled.and(found.source.clone());
+    Status {
+        state: match (&folder, found.enabled) {
+            (Some(_), Some(true)) => State::Connected,
+            (Some(_), _) => State::TurnedOff,
+            _ => State::NotConnected,
+        },
+        ours: folder.as_deref().is_some_and(|at| is_same_folder(at, own)),
+        folder,
+        own: own.to_string(),
+    }
+}
+
+/// `claude` as PATH has it, else where its installers put it.
+fn find_in(path: &[PathBuf], home: Option<PathBuf>, roaming: Option<PathBuf>) -> Option<PathBuf> {
+    let on_path = path
+        .iter()
+        .flat_map(|folder| ["claude.exe", "claude.cmd"].map(|name| folder.join(name)));
+    on_path
+        .chain(home.map(|home| home.join(r".local\bin\claude.exe")))
+        .chain(roaming.map(|roaming| roaming.join(r"npm\claude.cmd")))
+        .find(|file| file.is_absolute() && file.is_file())
+}
+
+fn find() -> Option<PathBuf> {
+    let path: Vec<_> = env::var_os("PATH")
+        .map(|path| env::split_paths(&path).collect())
+        .unwrap_or_default();
+    find_in(
+        &path,
+        env::var_os("USERPROFILE").map(PathBuf::from),
+        env::var_os("APPDATA").map(PathBuf::from),
+    )
+}
+
+/// Reads to the end on a thread of its own, so that a program that writes much does not stand still.
+fn read(mut from: impl Read + Send + 'static) -> mpsc::Receiver<String> {
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = from.read_to_end(&mut bytes);
+        let _ = sender.send(String::from_utf8_lossy(&bytes).into_owned());
+    });
+    receiver
+}
+
+/// Runs it with no window of its own, for at most so long. An error has the command's own words.
+fn run(claude: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
+    let mut command = Command::new(claude);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Not in a project, whose own settings would then count.
+    if let Some(home) = env::var_os("USERPROFILE").filter(|home| Path::new(home).is_dir()) {
+        command.current_dir(home);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let told = |error: io::Error| format!("could not run claude: {error}");
+    let mut child = command.spawn().map_err(told)?;
+    let output = child.stdout.take().map(read);
+    let errors = child.stderr.take().map(read);
+    let until = Instant::now() + limit;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(told)? {
+            break status;
+        }
+        if Instant::now() >= until {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("claude {} took too long", args.join(" ")));
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    // Not for ever: something it started may still hold the pipe.
+    let all = |from: Option<mpsc::Receiver<String>>| {
+        from.and_then(|from| from.recv_timeout(Duration::from_secs(5)).ok())
+            .unwrap_or_default()
+    };
+    let (output, errors) = (all(output), all(errors));
+    if status.success() {
+        return Ok(output);
+    }
+    let said = [errors.trim(), output.trim()]
+        .into_iter()
+        .find(|said| !said.is_empty())
+        .unwrap_or("it failed without saying why");
+    Err(said.to_string())
+}
+
+fn look(claude: &Path) -> Result<Found, String> {
+    let plugins = run(claude, &["plugin", "list", "--json"], LOOK)?;
+    let marketplaces = run(claude, &["plugin", "marketplace", "list", "--json"], LOOK)?;
+    Ok(found_in(&list_in(&plugins)?, &list_in(&marketplaces)?))
+}
+
+fn add(claude: &Path, source: &str) -> Result<(), String> {
+    run(claude, &["plugin", "marketplace", "add", source], CHANGE).map(drop)
+}
+
+fn install(claude: &Path) -> Result<(), String> {
+    run(
+        claude,
+        &["plugin", "install", PLUGIN, "--scope", "user"],
+        CHANGE,
+    )?;
+    if look(claude)?.enabled == Some(false) {
+        run(claude, &["plugin", "enable", PLUGIN], CHANGE)?;
+    }
+    Ok(())
+}
+
+/// Adding the marketplace's name again points it at the new folder, and keeps what is installed. Where
+/// that or what follows fails, it is pointed back.
+fn connect(claude: &Path, own: &str) -> Result<(), String> {
+    if !Path::new(own).join("mod").is_dir() {
+        return Err(format!("this app's copy is missing from {own}"));
+    }
+    let before = look(claude)?;
+    let done = add(claude, own).and_then(|()| install(claude));
+    let Err(error) = done else {
+        return Ok(());
+    };
+    let undone = match &before.source {
+        Some(source) if !is_same_folder(source, own) => add(claude, source),
+        Some(_) => Ok(()),
+        // There was none, and none is left where one was added.
+        None => match look(claude)?.source {
+            Some(_) => run(
+                claude,
+                &["plugin", "marketplace", "remove", MARKETPLACE],
+                CHANGE,
+            )
+            .map(drop),
+            None => Ok(()),
+        },
+    };
+    Err(match undone {
+        Ok(()) => error,
+        Err(also) => format!("{error}\nCould not put back what was there before: {also}"),
+    })
+}
+
+fn disconnect(claude: &Path) -> Result<(), String> {
+    if look(claude)?.enabled.is_some() {
+        run(
+            claude,
+            &["plugin", "uninstall", PLUGIN, "--scope", "user"],
+            CHANGE,
+        )?;
+    }
+    if look(claude)?.source.is_some() {
+        run(
+            claude,
+            &["plugin", "marketplace", "remove", MARKETPLACE],
+            CHANGE,
+        )?;
+    }
+    Ok(())
+}
+
+/// The mod as this app carries it, among its resources.
+fn own_folder(resources: &Path) -> String {
+    plain(&resources.join("claude").to_string_lossy())
+}
+
+/// For `--disconnect`, run by the uninstaller: only what points at this app's own copy, which is about
+/// to go. On Windows the resources are beside the exe.
+pub fn disconnect_own() -> Result<(), String> {
+    let exe = env::current_exe().map_err(|e| e.to_string())?;
+    let own = own_folder(exe.parent().ok_or("the app is in no folder")?);
+    let Some(claude) = find() else {
+        return Ok(());
+    };
+    match look(&claude)?.source {
+        Some(source) if is_same_folder(&source, &own) => disconnect(&claude),
+        _ => Ok(()),
+    }
+}
+
+/// Off the thread that draws the window, as `claude` takes its time.
+async fn off_the_window<T: Send + 'static>(
+    app: tauri::AppHandle,
+    act: impl FnOnce(Option<PathBuf>, String) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _one = BUSY.lock().map_err(|e| e.to_string())?;
+        act(find(), own_folder(&resources))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn claude_status(app: tauri::AppHandle) -> Result<Status, String> {
+    off_the_window(app, |claude, own| {
+        let Some(claude) = claude else {
+            return Ok(Status {
+                state: State::NotFound,
+                folder: None,
+                ours: false,
+                own,
+            });
+        };
+        Ok(status_of(&look(&claude)?, &own))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn claude_connect(app: tauri::AppHandle) -> Result<(), String> {
+    off_the_window(app, |claude, own| {
+        connect(&claude.ok_or("Claude Code was not found")?, &own)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn claude_disconnect(app: tauri::AppHandle) -> Result<(), String> {
+    off_the_window(app, |claude, _| {
+        disconnect(&claude.ok_or("Claude Code was not found")?)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn status(plugins: Value, marketplaces: Value) -> (State, Option<String>, bool) {
+        let found = found_in(
+            plugins.as_array().unwrap(),
+            marketplaces.as_array().unwrap(),
+        );
+        let status = status_of(&found, r"C:\Apps\Agent Map\claude");
+        (status.state, status.folder, status.ours)
+    }
+
+    #[test]
+    fn tells_the_state_from_what_claude_lists() {
+        let plugin = |enabled| json!([{ "id": PLUGIN, "scope": "user", "enabled": enabled }]);
+        let at = |path| json!([{ "name": "agent-map", "source": "directory", "path": path }]);
+        let own = r"\\?\c:\apps\agent map\claude\";
+        assert_eq!(
+            status(json!([]), json!([])),
+            (State::NotConnected, None, false)
+        );
+        assert_eq!(
+            status(json!([]), at(own)),
+            (State::NotConnected, None, false)
+        );
+        assert_eq!(
+            status(plugin(true), at(own)),
+            (State::Connected, Some(plain(own)), true)
+        );
+        assert_eq!(
+            status(plugin(true), at(r"D:\code\agent-map")),
+            (State::Connected, Some(r"D:\code\agent-map".into()), false)
+        );
+        assert_eq!(status(plugin(false), at(own)).0, State::TurnedOff);
+        // A project's install is not this app's to tell of.
+        let project = json!([{ "id": PLUGIN, "scope": "project", "enabled": true }]);
+        assert_eq!(status(project, at(own)).0, State::NotConnected);
+    }
+
+    #[test]
+    fn reads_a_list_with_a_warning_before_it() {
+        assert_eq!(list_in("Warning [x]\n[{\"a\":1}]\n").unwrap().len(), 1);
+        assert!(list_in("no").is_err());
+    }
+
+    #[test]
+    fn takes_the_long_path_prefix_off() {
+        assert_eq!(plain(r"\\?\C:\Ünï code"), r"C:\Ünï code");
+        assert_eq!(plain(r"\\?\UNC\server\share"), r"\\server\share");
+        assert_eq!(plain(r"C:\a"), r"C:\a");
+    }
+
+    #[test]
+    fn finds_claude_on_the_path_first_then_where_installers_put_it() {
+        let base = env::temp_dir().join(format!("agent-map-test-claude ü {}", std::process::id()));
+        let (on, home, roaming) = (
+            base.join("on path"),
+            base.join("home"),
+            base.join("roaming"),
+        );
+        let local = home.join(r".local\bin\claude.exe");
+        let npm = roaming.join(r"npm\claude.cmd");
+        let first = on.join("claude.cmd");
+        for file in [&local, &npm, &first] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        }
+        let find = || {
+            find_in(
+                std::slice::from_ref(&on),
+                Some(home.clone()),
+                Some(roaming.clone()),
+            )
+        };
+        for file in [&first, &local, &npm] {
+            assert_eq!(find().as_ref(), Some(file));
+            std::fs::remove_file(file).unwrap();
+        }
+        assert_eq!(find(), None);
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_error_has_the_commands_own_words_and_a_hanging_one_is_ended() {
+        let cmd = PathBuf::from(env::var_os("ComSpec").unwrap());
+        let failed = run(&cmd, &["/C", "echo no such thing 1>&2 & exit 1"], LOOK);
+        assert_eq!(failed.unwrap_err(), "no such thing");
+        let slow = run(
+            &cmd,
+            &["/C", "ping -n 20 127.0.0.1 >nul"],
+            Duration::from_millis(300),
+        );
+        assert!(slow.unwrap_err().ends_with("took too long"));
+    }
+}

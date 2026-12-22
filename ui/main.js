@@ -1,4 +1,5 @@
 import { alertsOf } from './alerts.js'
+import { drawConnect, isUnconnected, look as lookAtClaude } from './connect.js'
 import { emptyHistory, record, summaryOf } from './history.js'
 import { fit, SPARE, zoom } from './layout.js'
 import { drawLines } from './lines.js'
@@ -560,11 +561,14 @@ async function refresh() {
     } catch (error) {
       console.error(error)
     }
-    if (sessions.length === 0) notice = 'No Claude session is open. Start one and its map appears here.'
+    if (sessions.length === 0) {
+      notice = isUnconnected() ? 'Agent Map is not connected to Claude Code.' : 'No Claude session is open. Start one and its map appears here.'
+    }
   } catch (error) {
     notice = `Could not read the sessions: ${error}`
   }
   setText($('#notice'), notice)
+  drawConnect(sessions.length === 0 && !notice.startsWith('Could not'))
   try {
     draw()
     if (historyPanel.open) drawHistory()
@@ -685,7 +689,9 @@ if (localStorage.getItem('pinned') === 'true') pin(true)
 panel.addEventListener('beforetoggle', event => {
   placePanel()
   // Task Manager can change it meanwhile.
-  if (event.newState === 'open') showAutostart()
+  if (event.newState !== 'open') return
+  showAutostart()
+  lookAtClaude()
 })
 startup.onchange = setAutostart
 addEventListener('resize', () => {

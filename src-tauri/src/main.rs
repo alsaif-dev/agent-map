@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod claude;
 mod history;
 mod mini;
 mod sessions;
@@ -106,6 +107,16 @@ fn show(app: &tauri::AppHandle) {
 }
 
 fn main() {
+    // Before the single window: the uninstaller's run is not handed over to an open one.
+    if std::env::args_os().any(|argument| argument == "--disconnect") {
+        std::process::exit(match claude::disconnect_own() {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("could not disconnect: {error}");
+                1
+            }
+        });
+    }
     let home = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .expect("no home folder is set");
@@ -144,7 +155,10 @@ fn main() {
             mini::leave_mini,
             history::history_load,
             history::history_keep,
-            history::delete_data
+            history::delete_data,
+            claude::claude_status,
+            claude::claude_connect,
+            claude::claude_disconnect
         ])
         .build(tauri::generate_context!())
         .expect("could not start Agent Map")
