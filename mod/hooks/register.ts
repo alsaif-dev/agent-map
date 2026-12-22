@@ -106,18 +106,11 @@ function clear(agentId: string) {
   delete facts.asking[agentId]
 }
 
-async function share($: EngineInterface) {
-  const sessionId = await $.session.id()
-  // Ending: it has taken its file away. After a /clear it goes on under another id.
-  if (sessionId === endedId) return
-  endedId = ''
-
+/** Reads the agents as they are now. */
+async function look($: EngineInterface, now: number) {
   const mine = facts
-  const now = await $.clock.now()
-  facts.startedAt ||= now
   const list = await $.agent.list()
-  // The session has ended meanwhile, so none of this is the next one's.
-  if (mine !== facts) return
+  if (mine !== facts) return list
   for (const one of list) {
     const isActive = ACTIVE.includes(one.status)
     const before = facts.agents[one.id]
@@ -138,6 +131,26 @@ async function share($: EngineInterface) {
       used: usedBy(one),
     }
   }
+  return list
+}
+
+/** One's last numbers: it may be off the list before the next look. */
+const lastLook = async ($: EngineInterface) => {
+  await look($, await $.clock.now()).catch(() => {})
+}
+
+async function share($: EngineInterface) {
+  const sessionId = await $.session.id()
+  // Ending: it has taken its file away. After a /clear it goes on under another id.
+  if (sessionId === endedId) return
+  endedId = ''
+
+  const mine = facts
+  const now = await $.clock.now()
+  facts.startedAt ||= now
+  const list = await look($, now)
+  // The session has ended meanwhile, so none of this is the next one's.
+  if (mine !== facts) return
   // Claude Code drops an agent from its list some time after it ends.
   for (const one of Object.values(facts.agents)) {
     if (ACTIVE.includes(one.status) && !list.some(({ id }) => id === one.id)) Object.assign(one, { status: 'completed', endedAt: now })
@@ -208,8 +221,9 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('turn.complete', ($, e, next) => {
-    if (!e.agentId) facts.isBusy = false
+  on('turn.complete', async ($, e, next) => {
+    if (e.agentId) await lastLook($)
+    else facts.isBusy = false
     clear(e.agentId ?? '')
     return next(e)
   })
@@ -280,6 +294,7 @@ export const register: Register = on => {
   })
 
   on('agent.report', async ($, e, next) => {
+    await lastLook($)
     const answer = await next(e)
     facts.results[e.agentId] = cut(answer.text ?? '', 1500)
     return answer

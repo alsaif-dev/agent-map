@@ -383,3 +383,17 @@ test('keeps only the latest results', async ($, on) => {
   expect(Object.keys(shared().agents).length).toBe(80)
   expect(Object.keys(shared().results).length).toBe(60)
 })
+
+test("an agent's last numbers are kept though it leaves the list before the next look", async ($, on) => {
+  let list = [agent({ tokenCount: 0 })]
+  const { clock, shared } = engine(on, () => list)
+  await $.session.start(START)
+  await clock.advance(1_000)
+  list = [agent({ tokenCount: 52_000, cost: { usd: 0.5 } })]
+  await $.turn.complete({ turnId: 't1', agentId: 'a1', reason: 'answer', answer: '', durationMs: 1 } as never)
+  list = []
+  await clock.advance(1_000)
+  expect(shared().agents.a1.tokens).toBe(52_000)
+  expect(shared().agents.a1.used.usd).toBe(0.5)
+  expect(shared().agents.a1.status).toBe('completed')
+})
