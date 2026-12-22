@@ -114,13 +114,19 @@ function drawTabs() {
         return tab
       }),
     )
+    // Up to this many, all are shown whatever rows they take.
+    nav.classList.toggle('is-many', sessions.length > 8)
     if (focused) [...nav.children].find(tab => tab.dataset.id === focused)?.focus()
   }
   for (const tab of nav.children) {
     const session = sessions.find(one => one.sessionId === tab.dataset.id)
     setText(tab.lastChild, claudeOf(session).state)
-    if (session.sessionId === chosen) tab.setAttribute('aria-current', 'true')
-    else tab.removeAttribute('aria-current')
+    if (session.sessionId !== chosen) tab.removeAttribute('aria-current')
+    else if (!tab.hasAttribute('aria-current')) {
+      tab.setAttribute('aria-current', 'true')
+      // Among a crowd it may be out of sight.
+      tab.scrollIntoView({ block: 'nearest' })
+    }
   }
 }
 
@@ -250,7 +256,12 @@ let isMini = false
 let miniHeight = 0
 
 function miniSession({ name, state, needsYou, agents }) {
-  const who = (tag, title, said, asks) => el(tag, asks ? 'row needs-you' : 'row', el('span', 'name', title), el('span', 'state', said))
+  const who = (tag, title, said, asks) => {
+    // Cut where long, and then told whole by the tooltip.
+    const name = el('span', 'name', title)
+    name.title = title
+    return el(tag, asks ? 'row needs-you' : 'row', name, el('span', 'state', said))
+  }
   return el(
     'section',
     '',
@@ -482,7 +493,8 @@ function dayColumn({ day, ...used }, most) {
 
 function whoRow({ name, kind, share, tokens }) {
   const bar = barOf()
-  setBar(bar, share)
+  // A share is no limit: a high one is no warning.
+  bar.firstChild.style.width = `${Math.min(100, share)}%`
   // Only agents' tokens are known.
   const spent = kind === 'agents' && tokens > 0 ? `${tokensOf(tokens)} tokens` : ''
   const line = el('p', '', el('span', 'name', name), el('span', 'tokens', spent), el('span', 'share', percentOf(share)))

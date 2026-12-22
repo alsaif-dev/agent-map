@@ -68,6 +68,14 @@ button {
   gap: 4px 20px;
   min-width: 0;
 }
+/* A crowd of tabs takes two rows, and the rest are scrolled to. The padding leaves room for the focus
+   outline. */
+#sessions.is-many {
+  max-height: calc(2 * 32px + 4px + 8px);
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
+}
 #sessions button {
   display: flex;
   align-items: baseline;
@@ -330,7 +338,7 @@ button {
 }
 #claude .model,
 #claude .action {
-  opacity: 0.72;
+  opacity: 0.86;
 }
 .head {
   display: flex;
@@ -408,6 +416,23 @@ button {
 .agent .model {
   color: var(--soft);
 }
+/* Where a row is too short, the model gives way first, then the usage, then the state, and the name last. */
+.agent .head .model {
+  flex: 0 1000000000 auto;
+}
+.agent .head .used {
+  flex: 0 1000000 auto;
+}
+.agent .head .state {
+  flex: 0 1000 auto;
+}
+.agent .head .used,
+.agent .head .state {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .agent .state,
 .agent .task {
   color: var(--soft);
@@ -435,7 +460,7 @@ button {
   color: var(--ink);
 }
 #claude .used {
-  opacity: 0.72;
+  opacity: 0.86;
 }
 /* One hue for all: the number beside each says how full it is. */
 .bar {
@@ -553,7 +578,7 @@ button {
 }
 .meter .note {
   margin-left: auto;
-  opacity: 0.72;
+  opacity: 0.86;
 }
 .meter .note.timer {
   font-variant-numeric: tabular-nums;
@@ -698,7 +723,9 @@ html.is-mini {
 }
 #mini-view .row .name {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 #mini-view h2 {
   font: 600 14px/1.45 var(--sign);
