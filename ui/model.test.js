@@ -296,7 +296,10 @@ function paths(value, at = []) {
 test('a well-formed session comes through as it was', () => {
   const at = (value, path) => path.reduce((one, key) => one?.[key], value)
   const clean = cleanSession(structuredClone(FULL))
-  for (const path of paths(FULL)) assert.deepEqual(at(clean, path), at(FULL, path), path.join('.'))
+  // The roster is made a list, and a call's id is not used.
+  const isKept = path => typeof at(FULL, path) !== 'object' && path[0] !== 'roster' && !(path[0] === 'calls' && path.at(-1) === 'id')
+  for (const path of paths(FULL).filter(isKept)) assert.equal(at(clean, path), at(FULL, path), path.join('.'))
+  assert.deepEqual(clean.roster, Object.values(FULL.roster))
 })
 
 /** All that the page works out from the sessions. */
