@@ -10,7 +10,33 @@ const svg = document.getElementById('lines')
 const map = document.getElementById('map')
 const drawn = new Map()
 
-/** Reuses the element of a key, so a redraw leaves its animation running. */
+/**
+ * Trains move in steps, by a clock of their own: an animation, even one of few steps, works at every
+ * frame of the screen, which cost much of a processor core.
+ */
+const STEPS = 12
+/** A dash and the gap after it, as ui/style.css has them. */
+const PERIOD = 72
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+let clock
+let step = 0
+
+function move() {
+  step = (step + 1) % STEPS
+  svg.style.setProperty('--run', PERIOD - (PERIOD / STEPS) * step)
+}
+
+/** Runs the clock only while a train can be seen to move. */
+export function pace() {
+  const { classList } = document.documentElement
+  // A minimized window is not told to the page: ui/main.js marks it.
+  const isOn = !calm.matches && !classList.contains('is-away') && !classList.contains('is-mini') && !document.hidden && svg.querySelector('.trains') !== null
+  if (isOn === (clock !== undefined)) return
+  if (isOn) clock = setInterval(move, 1000 / STEPS)
+  else clock = clearInterval(clock)
+}
+
+/** Reuses the element of a key, so that a redraw changes only what moved. */
 function shape(tag, key, className, line, attributes, used) {
   let node = drawn.get(key)
   if (!node) {
@@ -97,4 +123,5 @@ export function drawLines(groups, zoom) {
     const node = drawn.get(key)
     if (svg.children[i] !== node) svg.insertBefore(node, svg.children[i] ?? null)
   })
+  pace()
 }

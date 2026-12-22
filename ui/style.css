@@ -292,15 +292,8 @@ button {
   stroke: var(--train);
   stroke-width: 2;
   stroke-dasharray: 18 54;
-  animation: run 1s linear infinite;
-}
-@keyframes run {
-  from {
-    stroke-dashoffset: 72;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
+  /* Moved on by ui/lines.js. */
+  stroke-dashoffset: var(--run, 0);
 }
 .stop {
   fill: var(--line);
@@ -672,12 +665,6 @@ button {
   margin-top: 6px;
   font-size: 13px;
   white-space: pre-wrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .trains {
-    animation: none;
-  }
 }
 
 /* The mini view: text at its own size, nothing fitted. */

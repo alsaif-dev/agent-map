@@ -47,9 +47,14 @@ fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), Stri
 
 /// The page's clock. Its own timers slow to one a minute while the window is minimized or covered.
 #[tauri::command]
-fn ticks(app: tauri::AppHandle, channel: tauri::ipc::Channel<()>) {
+fn ticks(app: tauri::AppHandle, channel: tauri::ipc::Channel<bool>) {
     std::thread::spawn(move || {
-        while channel.send(()).is_ok() {
+        // Each tick says whether the window is minimized, so that the page can stop what moves.
+        let is_minimized = || {
+            app.get_webview_window("main")
+                .is_some_and(|window| window.is_minimized().unwrap_or(false))
+        };
+        while channel.send(is_minimized()).is_ok() {
             // What could not be written yet is written when it may be.
             write_history(&app, history::Store::flush_due);
             std::thread::sleep(Duration::from_millis(500));

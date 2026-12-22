@@ -2,7 +2,7 @@ import { alertsOf } from './alerts.js'
 import { drawConnect, isUnconnected, look as lookAtClaude } from './connect.js'
 import { emptyHistory, record, summaryOf } from './history.js'
 import { fit, SPARE, zoom } from './layout.js'
-import { drawLines } from './lines.js'
+import { drawLines, pace } from './lines.js'
 import {
   claudeOf,
   claudeShare,
@@ -348,7 +348,10 @@ async function setMini(on, isKept = false) {
 }
 
 function draw() {
-  if (isMini) return drawMini()
+  if (isMini) {
+    pace()
+    return drawMini()
+  }
   if (!sessions.some(one => one.sessionId === chosen)) {
     chosen = (sessions.find(one => one.isBusy) ?? sessions[0])?.sessionId ?? ''
     opened = null
@@ -709,7 +712,10 @@ addEventListener('keydown', event => {
 })
 await loadHistory()
 const clock = new Channel()
-clock.onmessage = refresh
+clock.onmessage = isMinimized => {
+  document.documentElement.classList.toggle('is-away', isMinimized)
+  refresh()
+}
 invoke('ticks', { channel: clock })
 if (localStorage.getItem('mini') === 'true') setMini(true, true)
 refresh()
