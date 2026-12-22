@@ -9,7 +9,7 @@ const PADDING = 24
 const MAX_ZOOM = 1.5
 const MIN_ZOOM = 0.3
 /** Compact boxes hide text, so they win only where they let the rest be clearly larger. */
-const COMPACT = 0.8
+const COMPACT = 0.9
 /** Room is kept for this many agents at work, so that one starting, or a tab with some, changes no sizes. */
 export const SPARE = 2
 /** How much taller a box gets while its agent works, plain and compact. */
