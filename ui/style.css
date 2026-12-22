@@ -250,6 +250,10 @@ button {
   opacity: 1;
   accent-color: var(--blue);
 }
+#autostart-error {
+  color: var(--red);
+  font-size: 13px;
+}
 #notice:not(:empty) {
   padding: 24px 0;
   max-width: 46ch;

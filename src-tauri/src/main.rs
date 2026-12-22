@@ -5,6 +5,8 @@ mod sessions;
 use std::{path::PathBuf, sync::Mutex, time::Duration};
 
 use sessions::{Reader, View};
+use tauri::Manager;
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
 
 #[tauri::command]
@@ -50,6 +52,35 @@ fn ticks(channel: tauri::ipc::Channel<()>) {
     });
 }
 
+/// Whether Windows starts it at sign-in.
+#[tauri::command]
+fn autostart(app: tauri::AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    let launch = app.autolaunch();
+    if on {
+        launch.enable()
+    } else {
+        launch.disable()
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// Opening it a second time brings the window there is to the front.
+fn show(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    for done in [window.show(), window.unminimize(), window.set_focus()] {
+        if let Err(error) = done {
+            eprintln!("could not show the window: {error}");
+        }
+    }
+}
+
 fn main() {
     let home = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
@@ -62,6 +93,11 @@ fn main() {
     );
 
     tauri::Builder::default()
+        // First, so a second copy ends before it starts anything else.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            show(app)
+        }))
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .manage(Mutex::new(reader))
         .invoke_handler(tauri::generate_handler![
@@ -69,7 +105,9 @@ fn main() {
             pin,
             title_theme,
             notify,
-            ticks
+            ticks,
+            autostart,
+            set_autostart
         ])
         .run(tauri::generate_context!())
         .expect("could not start Agent Map");

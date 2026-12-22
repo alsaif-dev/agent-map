@@ -335,6 +335,29 @@ async function pin(on) {
 
 const panel = $('#settings-panel')
 
+const startup = $('#autostart')
+
+/** Shows what Windows has, not what was asked for. */
+async function showAutostart(failed = '') {
+  let error = failed
+  try {
+    startup.checked = await invoke('autostart')
+  } catch (cause) {
+    error ||= `Could not read the setting: ${cause}`
+  }
+  setText($('#autostart-error'), error)
+}
+
+async function setAutostart() {
+  let error = ''
+  try {
+    await invoke('set_autostart', { on: startup.checked })
+  } catch (cause) {
+    error = `Could not change the setting: ${cause}`
+  }
+  await showAutostart(error)
+}
+
 function placePanel() {
   const top = Math.max(8, $('#settings').getBoundingClientRect().bottom + 6)
   panel.style.top = `${top}px`
@@ -394,7 +417,12 @@ for (const input of document.querySelectorAll('#notifications input')) {
 
 $('#pin').onclick = () => pin($('#pin').getAttribute('aria-pressed') !== 'true')
 if (localStorage.getItem('pinned') === 'true') pin(true)
-panel.addEventListener('beforetoggle', placePanel)
+panel.addEventListener('beforetoggle', event => {
+  placePanel()
+  // Task Manager can change it meanwhile.
+  if (event.newState === 'open') showAutostart()
+})
+startup.onchange = setAutostart
 addEventListener('resize', () => {
   draw()
   placePanel()
