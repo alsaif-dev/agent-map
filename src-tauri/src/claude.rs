@@ -5,7 +5,7 @@ use std::{
     env,
     io::{self, Read},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::{mpsc, Mutex},
     thread,
     time::{Duration, Instant},
@@ -21,6 +21,9 @@ const MARKETPLACE: &str = "agent-map";
 const LOOK: Duration = Duration::from_secs(30);
 const CHANGE: Duration = Duration::from_secs(90);
 
+#[cfg(windows)]
+const NO_WINDOW: u32 = 0x0800_0000;
+
 /// One change at a time.
 static BUSY: Mutex<()> = Mutex::new(());
 
@@ -35,6 +38,7 @@ pub enum State {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Status {
     state: State,
     /// Where the connected copy is read from.
@@ -43,6 +47,8 @@ pub struct Status {
     ours: bool,
     /// Where this app's own copy is, for the commands to run by hand.
     own: String,
+    /// Whether the marketplace is listed, which can be left where the plugin no longer is.
+    is_listed: bool,
 }
 
 /// What `claude` says of the two things that make a connection.
@@ -113,6 +119,7 @@ fn status_of(found: &Found, own: &str) -> Status {
         ours: folder.as_deref().is_some_and(|at| is_same_folder(at, own)),
         folder,
         own: own.to_string(),
+        is_listed: found.source.is_some(),
     }
 }
 
@@ -149,6 +156,29 @@ fn read(mut from: impl Read + Send + 'static) -> mpsc::Receiver<String> {
     receiver
 }
 
+/// Ends it and all it started: claude.cmd is cmd.exe, and ending that alone leaves node to finish its
+/// work, also after what it did was taken back.
+fn end(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // By its full path, so that nothing of the same name on PATH is run.
+        let taskkill = env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| r"C:\Windows".into())
+            .join(r"System32\taskkill.exe");
+        let _ = Command::new(taskkill)
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(NO_WINDOW)
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Runs it with no window of its own, for at most so long. An error has the command's own words.
 fn run(claude: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
     let mut command = Command::new(claude);
@@ -164,8 +194,7 @@ fn run(claude: &Path, args: &[&str], limit: Duration) -> Result<String, String> 
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(NO_WINDOW);
     }
     let told = |error: io::Error| format!("could not run claude: {error}");
     let mut child = command.spawn().map_err(told)?;
@@ -177,8 +206,7 @@ fn run(claude: &Path, args: &[&str], limit: Duration) -> Result<String, String> 
             break status;
         }
         if Instant::now() >= until {
-            let _ = child.kill();
-            let _ = child.wait();
+            end(&mut child);
             return Err(format!("claude {} took too long", args.join(" ")));
         }
         thread::sleep(Duration::from_millis(50));
@@ -312,6 +340,7 @@ pub async fn claude_status(app: tauri::AppHandle) -> Result<Status, String> {
                 folder: None,
                 ours: false,
                 own,
+                is_listed: false,
             });
         };
         Ok(status_of(&look(&claude)?, &own))
@@ -377,6 +406,16 @@ mod tests {
     }
 
     #[test]
+    fn tells_of_a_marketplace_left_without_the_plugin() {
+        let left = |marketplaces: Value| {
+            let found = found_in(&[], marketplaces.as_array().unwrap());
+            status_of(&found, r"C:\a").is_listed
+        };
+        assert!(left(json!([{ "name": "agent-map", "path": r"C:\b" }])));
+        assert!(!left(json!([])));
+    }
+
+    #[test]
     fn reads_a_list_with_a_warning_before_it() {
         assert_eq!(list_in("Warning [x]\n[{\"a\":1}]\n").unwrap().len(), 1);
         assert!(list_in("no").is_err());
@@ -431,5 +470,25 @@ mod tests {
             Duration::from_millis(300),
         );
         assert!(slow.unwrap_err().ends_with("took too long"));
+    }
+
+    /// As claude.cmd starts node: ending the script alone would leave what it started to finish its work.
+    #[cfg(windows)]
+    #[test]
+    fn one_that_takes_too_long_is_ended_with_all_it_started() {
+        let folder = env::temp_dir().join(format!("agent-map-test-tree-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let outer = folder.join("outer.cmd");
+        std::fs::write(&outer, "@cmd /c \"%~dp0inner.cmd\"\r\n").unwrap();
+        std::fs::write(
+            folder.join("inner.cmd"),
+            "@ping -n 4 127.0.0.1 >nul\r\n@echo late>\"%~dp0late.txt\"\r\n",
+        )
+        .unwrap();
+        assert!(run(&outer, &[], Duration::from_millis(700)).is_err());
+        thread::sleep(Duration::from_secs(5));
+        let is_late = folder.join("late.txt").exists();
+        std::fs::remove_dir_all(folder).unwrap();
+        assert!(!is_late, "what it started went on");
     }
 }

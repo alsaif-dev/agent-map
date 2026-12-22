@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use serde::Serialize;
 use serde_json::Value;
 use tauri::State;
 
@@ -17,6 +18,20 @@ const FILE: &str = "history.json";
 const TEMPORARY: &str = "history.json.tmp";
 /// At least this long between two writes.
 const PAUSE: Duration = Duration::from_secs(10);
+
+/// What went wrong with deleting. `refused` where nothing was touched, else some of it may be gone.
+#[derive(Debug, Serialize)]
+pub struct Failure {
+    refused: bool,
+    message: String,
+}
+
+fn failure(refused: bool) -> impl Fn(io::Error) -> Failure {
+    move |error| Failure {
+        refused,
+        message: error.to_string(),
+    }
+}
 
 pub struct Store {
     /// The app's own folder, with the sessions' in it.
@@ -133,20 +148,26 @@ impl Store {
 
     /// Removes the history and the sessions' files, and nothing else. Nothing where either folder is a
     /// link to another, which could hold anything. Else all are tried; the first failure is told.
-    fn delete(&mut self) -> io::Result<()> {
+    fn delete(&mut self) -> Result<(), Failure> {
+        let folder = self.folder.join("sessions");
+        let found = |path: &Path| is_own_folder(path).map_err(failure(true));
+        let (own, own_sessions) = (found(&self.folder)?, found(&folder)?);
+        if own == Some(false) || own_sessions == Some(false) {
+            return Err(failure(true)(io::Error::other(
+                "the folder is a link to another place",
+            )));
+        }
         // What is kept next is written at once.
         self.pending = None;
         self.written = None;
-        let sessions = self.folder.join("sessions");
-        let (own, own_sessions) = (is_own_folder(&self.folder)?, is_own_folder(&sessions)?);
-        if own == Some(false) || own_sessions == Some(false) {
-            return Err(io::Error::other(
-                "the folder is a link to another place, so nothing was deleted",
-            ));
-        }
         if own.is_none() {
             return Ok(());
         }
+        self.remove_data(&folder, own_sessions.is_some())
+            .map_err(failure(false))
+    }
+
+    fn remove_data(&self, folder: &Path, has_sessions: bool) -> io::Result<()> {
         let mut done = Ok(());
         for entry in fs::read_dir(&self.folder)? {
             let removed = entry.and_then(|entry| {
@@ -160,16 +181,16 @@ impl Store {
             });
             done = done.and(removed);
         }
-        if own_sessions.is_none() {
+        if !has_sessions {
             return done;
         }
-        for entry in fs::read_dir(sessions)? {
+        for entry in fs::read_dir(folder)? {
             let removed = entry.and_then(|entry| {
                 let path = entry.path();
-                // Only what reads as a session: another .json file there is someone's own.
+                // Only what reads as a session, or began to: another .json file there is someone's own.
                 let is_session = path.extension().is_some_and(|ext| ext == "json")
                     && entry.file_type()?.is_file()
-                    && sessions::parse(&path).is_some();
+                    && (sessions::parse(&path).is_some() || sessions::is_half_written(&path));
                 if is_session {
                     remove(&path)
                 } else {
@@ -201,8 +222,11 @@ pub fn history_keep(store: State<'_, Mutex<Store>>, text: String) -> Result<(), 
 }
 
 #[tauri::command]
-pub fn delete_data(store: State<'_, Mutex<Store>>) -> Result<(), String> {
-    with(&store, Store::delete)
+pub fn delete_data(store: State<'_, Mutex<Store>>) -> Result<(), Failure> {
+    let mut store = store
+        .lock()
+        .map_err(|e| failure(true)(io::Error::other(e.to_string())))?;
+    store.delete()
 }
 
 #[cfg(test)]
@@ -273,12 +297,21 @@ mod tests {
             fs::write(folder.join(name), "{}").unwrap();
         }
         fs::write(folder.join("sessions/a.json"), SESSION).unwrap();
+        // One left half written is a session's too, but not under a name no session has.
+        fs::write(
+            folder.join("sessions/b-2.json"),
+            r#"{"sessionId":"b-2","sta"#,
+        )
+        .unwrap();
+        fs::write(folder.join("sessions/my notes.json"), r#"{"sessionId":"#).unwrap();
         let mut store = Store::new(folder.clone());
         store.pending = Some(WHOLE.into());
         store.delete().unwrap();
         store.flush().unwrap();
         assert!(history.iter().all(|name| !folder.join(name).exists()));
         assert!(!folder.join("sessions/a.json").exists());
+        assert!(!folder.join("sessions/b-2.json").exists());
+        assert!(folder.join("sessions/my notes.json").exists());
         assert!(stays.iter().all(|name| folder.join(name).exists()));
         fs::remove_dir_all(folder).unwrap();
     }
@@ -310,7 +343,11 @@ mod tests {
         let linked = folder("linked");
         fs::remove_dir_all(&linked).unwrap();
         junction(&linked, &elsewhere);
-        assert!(Store::new(linked.clone()).delete().is_err());
+        let mut store = Store::new(linked.clone());
+        store.pending = Some(WHOLE.into());
+        // Refused, not half done: what waits to be written still does.
+        assert!(store.delete().unwrap_err().refused);
+        assert!(store.pending.is_some());
 
         let own = folder("own");
         fs::remove_dir(own.join("sessions")).unwrap();

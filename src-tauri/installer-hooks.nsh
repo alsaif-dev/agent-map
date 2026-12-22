@@ -12,10 +12,19 @@ Var OtherAutostart
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ; Tauri looks for a running app only after this hook. An uninstall cancelled there must leave everything
+  ; as it was, so it is looked for first here; Tauri's own look then finds none.
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   StrCpy $OtherAutostart ""
   ${If} $UpdateMode <> 1
     ; Takes the mod out of Claude Code, only where it is read from this folder, which is about to go.
-    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --disconnect'
+    ; A failure is told and never stops the uninstall.
+    ClearErrors
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --disconnect' $0
+    ${If} ${Errors}
+    ${OrIf} $0 <> 0
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Agent Map could not be disconnected from Claude Code. To disconnect it yourself, run these two commands:$\r$\n$\r$\nclaude plugin uninstall session-panel@agent-map$\r$\nclaude plugin marketplace remove agent-map" /SD IDOK
+    ${EndIf}
     ReadRegStr $0 HKCU "${AGENTMAP_RUN}" "${PRODUCTNAME}"
     ${If} $0 == '"$INSTDIR\${MAINBINARYNAME}.exe"'
       DeleteRegValue HKCU "${AGENTMAP_RUN}" "${PRODUCTNAME}"

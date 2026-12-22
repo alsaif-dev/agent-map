@@ -10,7 +10,6 @@ let busy = ''
 /** What the last change came to, and what went wrong. */
 let done = ''
 let error = ''
-let isAsked = false
 
 const CONNECTED = 'Connected. Restart open Claude sessions to see them here.'
 
@@ -31,7 +30,8 @@ function said() {
   const useOurs = ["Use this app's copy", () => change('claude_connect', 'Connecting…', CONNECTED)]
   const disconnect = ['Disconnect', () => change('claude_disconnect', 'Disconnecting…', 'Disconnected.')]
   if (state === 'notFound') return { words: 'Claude Code was not found. To connect, run these two commands:', buttons: [], isByHand: true }
-  if (state === 'notConnected') return { words: done || 'Not connected.', buttons: [connect] }
+  // A marketplace can be left where removing it failed, and Disconnect is how to try that again.
+  if (state === 'notConnected') return { words: done || 'Not connected.', buttons: status.isListed ? [connect, disconnect] : [connect] }
   if (state === 'turnedOff') return { words: `Turned off${elsewhere || '.'}`, buttons: [connect, disconnect] }
   return { words: done || `Connected${elsewhere || '.'}`, buttons: elsewhere ? [useOurs, disconnect] : [disconnect] }
 }
@@ -70,8 +70,10 @@ function drawInto(root, parts) {
 let isAlone = false
 
 export function drawConnect(alone = isAlone) {
+  // Asked again each time the last session closes: much may have changed while any was open.
+  const isNewlyAlone = alone && !isAlone
   isAlone = alone
-  if (isAlone && !isAsked) look()
+  if (isNewlyAlone) look()
   const parts = said()
   drawInto(document.querySelector('#claude-code'), parts)
   const offer = document.querySelector('#offer')
@@ -90,7 +92,6 @@ export function drawConnect(alone = isAlone) {
 export const isUnconnected = () => Boolean(status) && status.state !== 'connected'
 
 async function ask() {
-  isAsked = true
   try {
     status = await invoke('claude_status')
     error = ''

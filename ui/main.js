@@ -551,10 +551,20 @@ function askDelete(isAsked) {
 async function deleteData() {
   isDeleting = true
   let error = ''
+  let isRefused = false
   try {
     await invoke('delete_data')
   } catch (cause) {
-    error = `Could not delete it all: ${cause}`
+    isRefused = cause?.refused === true
+    error = `${isRefused ? 'Nothing was deleted' : 'Could not delete it all'}: ${cause?.message ?? cause}`
+  }
+  // Where nothing was touched, the history stays as it is.
+  if (isRefused) {
+    isDeleting = false
+    setText($('#delete-error'), error)
+    askDelete(false)
+    $('#delete').focus()
+    return
   }
   // Also after a failure, so that what was to go does not come back. Begun anew from what the sessions
   // have used by now, which is then never counted.

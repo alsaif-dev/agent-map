@@ -111,7 +111,8 @@ with no project folder, its name from the transcript in `.claude\projects`. Its 
 places and the list of agents are kept by WebView2 in `%LOCALAPPDATA%\local.agent-map`.
 
 **When it is removed:** a session's file goes when the session closes; one left behind by a crash is
-removed by the app after a day. History is kept for 366 days.
+removed by the app after a day. History is kept for 366 days. A history file that could not be read is
+set aside as `history.damaged*.json`, and stays until you delete it.
 
 **To delete it:** settings, **Delete saved data** removes the history and the session files. Open
 sessions write theirs again within seconds. Or delete the `.agent-map` folder yourself.

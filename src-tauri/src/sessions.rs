@@ -196,7 +196,12 @@ impl Reader {
             if path.extension().is_none_or(|ext| ext != "json") {
                 continue;
             }
-            if let Some(session) = parse(&path).or_else(|| self.last.remove(&path)) {
+            let read = parse(&path).or_else(|| self.last.remove(&path));
+            if read.is_none() && is_half_written(&path) && is_left(&path, now) {
+                let _ = fs::remove_file(&path);
+                continue;
+            }
+            if let Some(session) = read {
                 if now.saturating_sub(session.updated_at) > LEFT_MS {
                     // One that cannot be removed is only hidden.
                     let _ = fs::remove_file(&path);
@@ -278,6 +283,24 @@ fn settings_of(text: &str) -> Option<(String, Settings)> {
     Some((name, Settings { model, effort: field("effort").unwrap_or_default(), description }))
 }
 
+/// What the mod writes, whole or not: a file named for a session's id that begins as its own do.
+pub(crate) fn is_half_written(path: &Path) -> bool {
+    const START: &[u8] = br#"{"sessionId":"#;
+    let mut start = [0; START.len()];
+    path.file_stem().and_then(|name| name.to_str()).is_some_and(is_id)
+        && fs::File::open(path).and_then(|mut file| file.read_exact(&mut start)).is_ok()
+        && start == START
+}
+
+/// Whether it was written last more than LEFT_MS ago.
+fn is_left(path: &Path, now: u64) -> bool {
+    fs::metadata(path)
+        .and_then(|found| found.modified())
+        .ok()
+        .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+        .is_some_and(|at| now.saturating_sub(at.as_millis() as u64) > LEFT_MS)
+}
+
 pub(crate) fn parse(path: &Path) -> Option<Session> {
     if fs::metadata(path).ok()?.len() > MAX_BYTES {
         return None;
@@ -357,6 +380,24 @@ mod tests {
         let views = Reader::new(path.clone(), PathBuf::new(), PathBuf::new()).read(LEFT_MS + 2_000).unwrap();
         assert_eq!(views.len(), 1);
         assert!(!path.join("a.json").exists() && path.join("b.json").exists());
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn a_half_written_file_left_by_a_crash_goes_after_a_day() {
+        let path = folder("broken");
+        let at = |name: &str, text: &str, age: u64| {
+            fs::write(path.join(name), text).unwrap();
+            let file = fs::OpenOptions::new().write(true).open(path.join(name)).unwrap();
+            file.set_modified(SystemTime::now() - std::time::Duration::from_millis(age)).unwrap();
+        };
+        at("a.json", r#"{"sessionId":"a","#, LEFT_MS + 60_000);
+        at("b.json", r#"{"sessionId":"b","#, 60_000);
+        at("c.json", "{", LEFT_MS + 60_000);
+        at("my notes.json", r#"{"sessionId":"#, LEFT_MS + 60_000);
+        assert!(Reader::new(path.clone(), PathBuf::new(), PathBuf::new()).read(now_ms()).unwrap().is_empty());
+        assert!(!path.join("a.json").exists());
+        assert!(["b.json", "c.json", "my notes.json"].iter().all(|name| path.join(name).exists()));
         fs::remove_dir_all(path).unwrap();
     }
 
