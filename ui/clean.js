@@ -31,7 +31,9 @@ const runOf = (run, id) => ({
   endedAt: number(run.endedAt),
   tokens: number(run.tokens),
   window: number(run.window),
-  used: isObject(run.used) ? { usd: number(run.used.usd) } : undefined,
+  used: isObject(run.used)
+    ? { input: number(run.used.input), cached: number(run.used.cached), output: number(run.used.output), usd: number(run.used.usd) }
+    : undefined,
 })
 
 /** A limit with no reading says nothing. A time that is none is not told. */

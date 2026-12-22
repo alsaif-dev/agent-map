@@ -6,6 +6,7 @@ import { test } from 'node:test'
 const SEEN = JSON.stringify({ tester: { model: 'claude-sonnet-5-6', effort: 'low', at: 1 } })
 globalThis.localStorage = { getItem: key => (key === 'seen' ? SEEN : null), setItem: () => {} }
 const { folderName, tabName, miniOf, claudeOf, claudeShare, contextOf, groupsOf, metersOf, sessionFrom, tokensOf } = await import('./model.js')
+const { cleanSession } = await import('./clean.js')
 const { alertsOf } = await import('./alerts.js')
 const { emptyHistory, record } = await import('./history.js')
 
@@ -278,7 +279,7 @@ const FULL = {
     breakdown: { parts: [{ id: 'skills', tokens: 3 }], total: 3, max: 10, source: 'env', isOn: true },
   },
   agents: {
-    r: { id: 'r', kind: 'builder', title: 't', status: 'running', model: 'claude-sonnet-5-6', effort: 'low', parentId: '', startTime: 1, endedAt: 0, tokens: 2, window: 9, used: { usd: 1 } },
+    r: { id: 'r', kind: 'builder', title: 't', status: 'running', model: 'claude-sonnet-5-6', effort: 'low', parentId: '', startTime: 1, endedAt: 0, tokens: 2, window: 9, used: { input: 3, cached: 4, output: 5, usd: 1 } },
   },
   roster: { builder: { name: 'builder', source: 'userSettings', description: 'd' } },
   calls: { '': [{ id: 'c', tool: 'Agent', detail: 't' }], r: [{ id: 'd', tool: 'Read', detail: 'a.js' }] },
@@ -291,6 +292,12 @@ function paths(value, at = []) {
   if (typeof value !== 'object') return [at]
   return [...(at.length ? [at] : []), ...Object.entries(value).flatMap(([key, one]) => paths(one, [...at, key]))]
 }
+
+test('a well-formed session comes through as it was', () => {
+  const at = (value, path) => path.reduce((one, key) => one?.[key], value)
+  const clean = cleanSession(structuredClone(FULL))
+  for (const path of paths(FULL)) assert.deepEqual(at(clean, path), at(FULL, path), path.join('.'))
+})
 
 /** All that the page works out from the sessions. */
 function everything(raw) {

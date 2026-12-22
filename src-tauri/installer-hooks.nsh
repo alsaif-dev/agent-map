@@ -23,7 +23,9 @@ Var OtherAutostart
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --disconnect' $0
     ${If} ${Errors}
     ${OrIf} $0 <> 0
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Agent Map could not be disconnected from Claude Code. To disconnect it yourself, run these two commands:$\r$\n$\r$\nclaude plugin uninstall session-panel@agent-map$\r$\nclaude plugin marketplace remove agent-map" /SD IDOK
+      ${If} $PassiveMode <> 1
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Agent Map could not be disconnected from Claude Code. To disconnect it yourself, run these two commands:$\r$\n$\r$\nclaude plugin uninstall session-panel@agent-map$\r$\nclaude plugin marketplace remove agent-map" /SD IDOK
+      ${EndIf}
     ${EndIf}
     ReadRegStr $0 HKCU "${AGENTMAP_RUN}" "${PRODUCTNAME}"
     ${If} $0 == '"$INSTDIR\${MAINBINARYNAME}.exe"'
