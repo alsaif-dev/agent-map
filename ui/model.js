@@ -4,7 +4,7 @@ const DONE_FOR = 20_000
 
 // Plugins whose agents are left out, running or not.
 const HIDDEN = ['claude-security', 'pr-review-toolkit', 'feature-dev']
-const isShown = name => !HIDDEN.some(plugin => name.startsWith(`${plugin}:`))
+export const isShown = name => !HIDDEN.some(plugin => name.startsWith(`${plugin}:`))
 
 const fileName = path => path.split(/[\\/]/).pop()
 

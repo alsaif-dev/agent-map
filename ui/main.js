@@ -1,4 +1,5 @@
 import { alertsOf } from './alerts.js'
+import { emptyHistory, record, summaryOf } from './history.js'
 import { fit, SPARE, zoom } from './layout.js'
 import { drawLines } from './lines.js'
 import {
@@ -303,7 +304,7 @@ function showMini(on) {
   isMini = on
   miniHeight = 0
   $('#mini').setAttribute('aria-pressed', on)
-  $(on ? '#mini-view .buttons' : 'header').append($('#pin'), $('#mini'), $('#settings'))
+  $(on ? '#mini-view .buttons' : 'header').append($('#pin'), $('#mini'), $('#usage'), $('#settings'))
   $('#app').hidden = on
   $('#mini-view').hidden = !on
   document.documentElement.classList.toggle('is-mini', on)
@@ -410,6 +411,140 @@ function tell() {
   }
 }
 
+/** Not there until loaded: nothing is counted before, and none written over one that could not be read. */
+let history
+let historyError = ''
+let isDeleting = false
+
+const keepHistory = () => invoke('history_keep', { text: JSON.stringify(history) }).catch(console.error)
+
+async function loadHistory() {
+  try {
+    const text = await invoke('history_load')
+    history = text ? JSON.parse(text) : emptyHistory(Date.now())
+    // Kept at once, so that the counting begins now also where nothing happens before it is closed.
+    if (!text) await keepHistory()
+  } catch (error) {
+    historyError = `Could not read the history: ${error}`
+    console.error(error)
+  }
+}
+
+function count() {
+  if (!history || isDeleting) return
+  const next = record(history, sessions, Date.now())
+  if (next === history) return
+  history = next
+  keepHistory()
+}
+
+const historyPanel = $('#history')
+
+const dayName = day => {
+  const [year, month, date] = day.split('-').map(Number)
+  return new Date(year, month - 1, date).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
+}
+
+const PARTS_OF_A_DAY = [['unknown', 'Not known'], ['claude', 'Claude'], ['agents', 'Agents']]
+
+function dayColumn({ day, ...used }, most) {
+  const total = used.claude + used.agents + used.unknown
+  const parts = PARTS_OF_A_DAY.filter(([kind]) => used[kind] > 0)
+  const said = total > 0 ? [...parts].reverse().map(([kind, name]) => `${name} ${percentOf((used[kind] / total) * 100)}`).join(', ') : 'nothing'
+  const column = el('div', 'day')
+  column.setAttribute('role', 'img')
+  column.title = `${dayName(day)}: ${said}`
+  column.setAttribute('aria-label', column.title)
+  if (total > 0) {
+    const stack = el(
+      'div',
+      'stack',
+      ...parts.map(([kind]) => {
+        const part = el('span', kind)
+        part.style.flexGrow = used[kind] / total
+        return part
+      }),
+    )
+    stack.style.height = `${(total / most) * 100}%`
+    column.append(stack)
+  }
+  return column
+}
+
+function whoRow({ name, kind, share, tokens }) {
+  const bar = barOf()
+  setBar(bar, share)
+  // Only agents' tokens are known.
+  const spent = kind === 'agents' && tokens > 0 ? `${tokensOf(tokens)} tokens` : ''
+  const line = el('p', '', el('span', 'name', name), el('span', 'tokens', spent), el('span', 'share', percentOf(share)))
+  return el('li', kind, line, bar)
+}
+
+/** The projects to pick from, kept as they are while the same, so that an open list does not close. */
+function drawProjects(select, projects) {
+  const key = JSON.stringify(projects)
+  if (select.dataset.key === key) return
+  select.dataset.key = key
+  const chosen = select.value
+  select.replaceChildren(new Option('All projects', ''), ...projects.map(name => new Option(name, name)))
+  select.value = projects.includes(chosen) ? chosen : ''
+}
+
+function drawHistory() {
+  const select = historyPanel.querySelector('select')
+  const period = Number(historyPanel.querySelector('input[name="period"]:checked').value)
+  const summary = history && summaryOf(history, { period, project: select.value }, Date.now())
+  const empty = historyError || (!summary || summary.isEmpty ? 'Nothing recorded yet. Usage is counted from now on, while Agent Map is open.' : '')
+  setText(historyPanel.querySelector('.empty'), empty)
+  historyPanel.querySelector('.some').hidden = empty !== ''
+  if (empty) return
+  drawProjects(select, summary.projects)
+  const { total, agentShare, bars, who } = summary
+  setText(historyPanel.querySelector('.headline'), total > 0 ? `Your agents did ${percentOf(agentShare)} of the usage` : 'Nothing recorded in this period.')
+
+  const chart = historyPanel.querySelector('.by-day')
+  chart.hidden = period === 1 || total === 0
+  const key = JSON.stringify([bars, who])
+  if (historyPanel.dataset.key === key) return
+  historyPanel.dataset.key = key
+  const most = Math.max(...bars.map(bar => bar.claude + bar.agents + bar.unknown))
+  chart.querySelector('.chart').replaceChildren(...bars.map(bar => dayColumn(bar, most)))
+  const [first, last] = chart.querySelector('.ends').children
+  setText(first, dayName(bars[0].day))
+  setText(last, dayName(bars.at(-1).day))
+  const legend = PARTS_OF_A_DAY.filter(([kind]) => kind !== 'unknown' || bars.some(bar => bar.unknown > 0)).reverse()
+  chart.querySelector('figcaption').replaceChildren(...legend.map(([kind, name]) => el('span', kind, el('i'), name)))
+  historyPanel.querySelector('.who').replaceChildren(...who.map(whoRow))
+}
+
+function showHistory() {
+  drawHistory()
+  historyPanel.showModal()
+}
+
+function askDelete(isAsked) {
+  $('#delete').hidden = isAsked
+  $('#delete-confirm').hidden = !isAsked
+}
+
+async function deleteData() {
+  isDeleting = true
+  let error = ''
+  try {
+    await invoke('delete_data')
+    // Begun anew from what the sessions have used by now, which is then never counted.
+    history = record(emptyHistory(Date.now()), sessions, Date.now())
+    historyError = ''
+    await keepHistory()
+  } catch (cause) {
+    error = `Could not delete it all: ${cause}`
+  }
+  isDeleting = false
+  setText($('#delete-error'), error)
+  askDelete(false)
+  $('#delete').focus()
+}
+
 let isReading = false
 
 async function refresh() {
@@ -419,6 +554,11 @@ async function refresh() {
   try {
     sessions = (await invoke('sessions')).flatMap(read)
     tell()
+    try {
+      count()
+    } catch (error) {
+      console.error(error)
+    }
     if (sessions.length === 0) notice = 'No Claude session is open. Start one and its map appears here.'
   } catch (error) {
     notice = `Could not read the sessions: ${error}`
@@ -426,6 +566,7 @@ async function refresh() {
   setText($('#notice'), notice)
   try {
     draw()
+    if (historyPanel.open) drawHistory()
   } finally {
     isReading = false
   }
@@ -519,6 +660,23 @@ for (const input of document.querySelectorAll('#notifications input')) {
   input.onchange = () => localStorage.setItem(`notify-${input.value}`, input.checked)
 }
 
+$('#usage').onclick = showHistory
+$('#history-close').onclick = () => historyPanel.close()
+// Also where the button was not focused to begin with.
+historyPanel.onclose = () => $('#usage').focus()
+for (const input of historyPanel.querySelectorAll('input, select')) input.onchange = drawHistory
+$('#delete').onclick = () => {
+  askDelete(true)
+  setText($('#delete-error'), '')
+  $('#delete-no').focus()
+}
+$('#delete-no').onclick = () => {
+  askDelete(false)
+  $('#delete').focus()
+}
+$('#delete-yes').onclick = deleteData
+// A question left open is not answered by a click the next time.
+panel.addEventListener('toggle', event => event.newState === 'closed' && askDelete(false))
 $('#mini').onclick = () => setMini(!isMini)
 panel.addEventListener('toggle', () => isMini && sizeMini().catch(console.error))
 $('#pin').onclick = () => pin($('#pin').getAttribute('aria-pressed') !== 'true')
@@ -535,8 +693,9 @@ addEventListener('resize', () => {
 })
 addEventListener('keydown', event => {
   // While the settings are open, Escape is theirs alone.
-  if (event.key === 'Escape' && opened !== null && !panel.matches(':popover-open')) close()
+  if (event.key === 'Escape' && opened !== null && !panel.matches(':popover-open') && !historyPanel.open) close()
 })
+await loadHistory()
 const clock = new Channel()
 clock.onmessage = refresh
 invoke('ticks', { channel: clock })

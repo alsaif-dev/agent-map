@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod history;
 mod mini;
 mod sessions;
 
@@ -45,9 +46,11 @@ fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), Stri
 
 /// The page's clock. Its own timers slow to one a minute while the window is minimized or covered.
 #[tauri::command]
-fn ticks(channel: tauri::ipc::Channel<()>) {
+fn ticks(app: tauri::AppHandle, channel: tauri::ipc::Channel<()>) {
     std::thread::spawn(move || {
         while channel.send(()).is_ok() {
+            // What could not be written yet is written when it may be.
+            write_history(&app, history::Store::flush_due);
             std::thread::sleep(Duration::from_millis(500));
         }
     });
@@ -68,6 +71,16 @@ fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<(), String> {
         launch.disable()
     }
     .map_err(|e| e.to_string())
+}
+
+fn write_history(app: &tauri::AppHandle, write: fn(&mut history::Store) -> std::io::Result<()>) {
+    let store = app.state::<Mutex<history::Store>>();
+    let Ok(mut store) = store.lock() else {
+        return;
+    };
+    if let Err(error) = write(&mut store) {
+        eprintln!("could not write the history: {error}");
+    }
 }
 
 /// Where it starts with Windows already, what Windows starts is this exe, also after it was moved.
@@ -111,6 +124,7 @@ fn main() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .manage(Mutex::new(reader))
+        .manage(Mutex::new(history::Store::new(home.join(".agent-map"))))
         .manage(Mutex::new(mini::Spot::default()))
         .setup(|app| {
             keep_autostart(app.handle());
@@ -127,8 +141,16 @@ fn main() {
             mini::enter_mini,
             mini::mini_height,
             mini::mini_at,
-            mini::leave_mini
+            mini::leave_mini,
+            history::history_load,
+            history::history_keep,
+            history::delete_data
         ])
-        .run(tauri::generate_context!())
-        .expect("could not start Agent Map");
+        .build(tauri::generate_context!())
+        .expect("could not start Agent Map")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                write_history(app, history::Store::flush);
+            }
+        });
 }

@@ -1,0 +1,152 @@
+// Who used how much, by day and by project, worked out from the running totals the sessions tell.
+// Kept are only days, project and agent names, ids and numbers. `usd` is the estimated price, which
+// is what shares are told by; it is never shown.
+
+import { isShown, nameOf, tabName } from './model.js'
+
+const DAY = 86_400_000
+const KEPT_DAYS = 366
+const KEPT_SEEN = 30 * DAY
+/** Sums of prices differ in their last places. */
+const SLACK = 1e-9
+
+/** Who is not an agent's name. */
+const CLAUDE = ''
+const UNKNOWN = '?'
+const OTHERS = '*'
+const NAMES = { [CLAUDE]: 'Claude', [UNKNOWN]: 'Not known', [OTHERS]: 'Other agents' }
+
+/** `since`: from when it counts. */
+export const emptyHistory = now => ({ version: 1, since: now, days: {}, seen: {} })
+
+/** The calendar day here, as '2026-12-22'. */
+export function dayOf(time) {
+  const date = new Date(time)
+  const two = n => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
+}
+
+/** `count` days back from today, by the calendar, so that a change of clocks skips none. */
+function daysBack(now, count) {
+  const date = new Date(now)
+  date.setDate(date.getDate() - count)
+  return dayOf(date)
+}
+
+const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined)
+
+const whoIs = kind => (kind && !isShown(kind) ? OTHERS : nameOf(kind || '') || 'Agent')
+
+/** What a session has used beyond what was last seen of it, and what is seen of it now. */
+function lookAt(session, before, now, added) {
+  const total = session.usage.usd
+  const project = tabName(session)
+  const add = (who, usd, tokens = 0) => {
+    if (usd > SLACK || tokens > 0) added.push({ project, who, usd: Math.max(0, usd), tokens })
+  }
+  // A total that went down was started again, so all of the new one is new.
+  const was = before && total >= before.total - SLACK ? before : { own: 0, runs: {} }
+  const runs = { ...was.runs }
+  for (const run of session.runs) {
+    const usd = run.used?.usd ?? 0
+    const tokens = run.tokens ?? 0
+    let [seenUsd, seenTokens] = own(runs, run.id) ?? [0, 0]
+    if (usd < seenUsd - SLACK) [seenUsd, seenTokens] = [0, 0]
+    add(whoIs(run.kind), usd - seenUsd, Math.max(0, tokens - seenTokens))
+    // Tokens shrink when an agent's context is compacted, which is no new start.
+    runs[run.id] = [Math.max(usd, seenUsd), Math.max(tokens, seenTokens)]
+  }
+  // Claude's is what the agents did not use. Their price and the total are not read at one moment, so
+  // only what goes beyond the most counted so far is new.
+  const rest = total - Object.values(runs).reduce((sum, [usd]) => sum + usd, 0)
+  add(session.isPartial ? UNKNOWN : CLAUDE, rest - was.own)
+  return { at: now, total, own: Math.max(was.own, rest), runs }
+}
+
+/**
+ * What the sessions have used since last seen. A session never seen counts in full only if it began
+ * after the counting did; of any other, what it used before is not known to be new.
+ */
+export function additions(seen, since, sessions, now) {
+  const next = { ...seen }
+  const added = []
+  let isChanged = false
+  for (const session of sessions) {
+    // An older mod tells no usage, and before its first look nothing says whose it is.
+    if (typeof session.usage.usd !== 'number' || session.isPartial === null) continue
+    const id = session.sessionId
+    const before = own(seen, id)
+    const isNew = session.startedAt >= since && session.startedAt > now - KEPT_SEEN
+    const found = []
+    const after = lookAt(session, before, now, found)
+    if (before || isNew) added.push(...found)
+    else after.own = Math.max(0, after.own)
+    const same = before && JSON.stringify([before.total, before.own, before.runs]) === JSON.stringify([after.total, after.own, after.runs])
+    // The time alone is written once a day, to keep it from being dropped as long gone.
+    if (same && now - before.at < DAY) continue
+    next[id] = after
+    isChanged = true
+  }
+  return { seen: isChanged ? next : seen, added }
+}
+
+/** The history with what is new counted to today. The same object where nothing changed. */
+export function record(history, sessions, now) {
+  const { seen, added } = additions(history.seen, history.since, sessions, now)
+  const oldest = daysBack(now, KEPT_DAYS - 1)
+  const gone = Object.keys(history.days).filter(day => day < oldest)
+  const left = Object.entries(seen).filter(([, one]) => one.at >= now - KEPT_SEEN)
+  if (seen === history.seen && !gone.length && left.length === Object.keys(seen).length) return history
+
+  const days = { ...history.days }
+  for (const day of gone) delete days[day]
+  if (added.length) {
+    const today = dayOf(now)
+    const projects = structuredClone(own(days, today) ?? {})
+    for (const { project, who, usd, tokens } of added) {
+      const people = own(projects, project) ?? (projects[project] = {})
+      const sum = own(people, who) ?? (people[who] = { usd: 0, tokens: 0 })
+      sum.usd += usd
+      sum.tokens += tokens
+    }
+    days[today] = projects
+  }
+  return { ...history, days, seen: Object.fromEntries(left) }
+}
+
+/** What the panel shows: `period` days up to today, of one project or (`project` '') of all. */
+export function summaryOf(history, { period, project }, now) {
+  const projects = [...new Set(Object.values(history.days).flatMap(Object.keys))].sort((a, b) => a.localeCompare(b))
+  const sums = new Map()
+  const bars = Array.from({ length: period }, (_, i) => {
+    const day = daysBack(now, period - 1 - i)
+    const bar = { day, claude: 0, agents: 0, unknown: 0 }
+    for (const [name, people] of Object.entries(own(history.days, day) ?? {})) {
+      if (project && name !== project) continue
+      for (const [who, { usd, tokens }] of Object.entries(people)) {
+        bar[who === CLAUDE ? 'claude' : who === UNKNOWN ? 'unknown' : 'agents'] += usd
+        const sum = sums.get(who) ?? { usd: 0, tokens: 0 }
+        sums.set(who, { usd: sum.usd + usd, tokens: sum.tokens + tokens })
+      }
+    }
+    return bar
+  })
+  const total = bars.reduce((sum, bar) => sum + bar.claude + bar.agents + bar.unknown, 0)
+  const share = usd => (total > 0 ? (usd / total) * 100 : 0)
+  return {
+    isEmpty: projects.length === 0,
+    projects,
+    bars,
+    total,
+    agentShare: share(bars.reduce((sum, bar) => sum + bar.agents, 0)),
+    who: [...sums]
+      .map(([who, { usd, tokens }]) => ({
+        name: own(NAMES, who) ?? who,
+        kind: who === CLAUDE ? 'claude' : who === UNKNOWN ? 'unknown' : 'agents',
+        usd,
+        share: share(usd),
+        tokens,
+      }))
+      .sort((a, b) => b.usd - a.usd || b.tokens - a.tokens),
+  }
+}
