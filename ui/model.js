@@ -170,7 +170,7 @@ const NEEDS = {
   'worker request': "Waiting for your approval of an agent's request",
 }
 
-const nameOf = kind => kind.split(':').pop()
+export const nameOf = kind => kind.split(':').pop()
 
 /** The agents, by name, that one ('' is Claude) has handed work to that is not done. */
 const helpersOf = (id, runs) => runs.filter(run => isWaitedFor(run) && (run.parentId ?? '') === id)

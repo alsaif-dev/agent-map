@@ -1,3 +1,4 @@
+import { alertsOf } from './alerts.js'
 import { fit, SPARE, zoom } from './layout.js'
 import { drawLines } from './lines.js'
 import {
@@ -15,7 +16,7 @@ import {
   wordFor,
 } from './model.js'
 
-const { invoke } = window.__TAURI__.core
+const { invoke, Channel } = window.__TAURI__.core
 const $ = selector => document.querySelector(selector)
 
 let sessions = []
@@ -292,10 +293,28 @@ function read(raw) {
   }
 }
 
+/** How each session looked last, to tell what changed. */
+let look = new Map()
+
+const isWanted = kind => localStorage.getItem(`notify-${kind}`) !== 'false'
+
+function tell() {
+  const told = alertsOf(look, sessions, Date.now())
+  look = told.look
+  for (const { kind, title, body } of told.events) {
+    if (isWanted(kind)) invoke('notify', { title, body }).catch(console.error)
+  }
+}
+
+let isReading = false
+
 async function refresh() {
+  if (isReading) return
+  isReading = true
   let notice = ''
   try {
     sessions = (await invoke('sessions')).flatMap(read)
+    tell()
     if (sessions.length === 0) notice = 'No Claude session is open. Start one and its map appears here.'
   } catch (error) {
     notice = `Could not read the sessions: ${error}`
@@ -304,7 +323,7 @@ async function refresh() {
   try {
     draw()
   } finally {
-    setTimeout(refresh, 500)
+    isReading = false
   }
 }
 
@@ -368,6 +387,11 @@ systemDark.addEventListener('change', showTheme)
 showTheme()
 if (pickedTheme()) themeTitleBar()
 
+for (const input of document.querySelectorAll('#notifications input')) {
+  input.checked = isWanted(input.value)
+  input.onchange = () => localStorage.setItem(`notify-${input.value}`, input.checked)
+}
+
 $('#pin').onclick = () => pin($('#pin').getAttribute('aria-pressed') !== 'true')
 if (localStorage.getItem('pinned') === 'true') pin(true)
 panel.addEventListener('beforetoggle', placePanel)
@@ -379,4 +403,7 @@ addEventListener('keydown', event => {
   // While the settings are open, Escape is theirs alone.
   if (event.key === 'Escape' && opened !== null && !panel.matches(':popover-open')) close()
 })
+const clock = new Channel()
+clock.onmessage = refresh
+invoke('ticks', { channel: clock })
 refresh()

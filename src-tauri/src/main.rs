@@ -2,9 +2,10 @@
 
 mod sessions;
 
-use std::{path::PathBuf, sync::Mutex};
+use std::{path::PathBuf, sync::Mutex, time::Duration};
 
 use sessions::{Reader, View};
+use tauri_plugin_notification::NotificationExt;
 
 #[tauri::command]
 fn sessions(reader: tauri::State<'_, Mutex<Reader>>) -> Result<Vec<View>, String> {
@@ -29,6 +30,26 @@ fn title_theme(window: tauri::WebviewWindow, theme: &str) -> Result<(), String> 
     window.set_theme(Some(theme)).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| e.to_string())
+}
+
+/// The page's clock. Its own timers slow to one a minute while the window is minimized or covered.
+#[tauri::command]
+fn ticks(channel: tauri::ipc::Channel<()>) {
+    std::thread::spawn(move || {
+        while channel.send(()).is_ok() {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+}
+
 fn main() {
     let home = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
@@ -41,8 +62,15 @@ fn main() {
     );
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .manage(Mutex::new(reader))
-        .invoke_handler(tauri::generate_handler![sessions, pin, title_theme])
+        .invoke_handler(tauri::generate_handler![
+            sessions,
+            pin,
+            title_theme,
+            notify,
+            ticks
+        ])
         .run(tauri::generate_context!())
         .expect("could not start Agent Map");
 }
