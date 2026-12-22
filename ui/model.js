@@ -336,6 +336,7 @@ function agentOf({ name, description }, session, now) {
     about: description,
     model: engineOf(name, lead, session),
     isOnline: lead !== undefined,
+    isAsking: Boolean(lead?.now.isAsking),
     isFailed: !lead && isFresh && last.status === 'failed',
     state: lead ? `${active.length > 1 ? `${active.length} at once, ` : ''}${lead.now.state}` : isFresh ? wordFor(last.status) : 'Offline',
     task: lead ? active.map(run => run.title).join('; ') : last ? `Last: ${last.title}` : '',
@@ -373,4 +374,21 @@ export function groupsOf(session, now) {
       agents: all.filter(one => lineOf(one) === group.line).map(one => agentOf(one, session, now)),
     }))
     .filter(group => group.agents.length > 0)
+}
+
+/** The mini view's sessions: each with something going on, and its agents at work. */
+export function miniOf(sessions, now) {
+  return sessions
+    .map(session => ({ session, state: claudeOf(session).state }))
+    .filter(one => one.state !== 'Ready')
+    .map(({ session, state }) => ({
+      id: session.sessionId,
+      name: tabName(session),
+      state,
+      needsYou: state === 'Needs you',
+      agents: groupsOf(session, now)
+        .flatMap(group => group.agents)
+        .filter(agent => agent.isOnline)
+        .map(({ name, state, isAsking }) => ({ name, state, needsYou: isAsking })),
+    }))
 }

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod mini;
 mod sessions;
 
 use std::{path::PathBuf, sync::Mutex, time::Duration};
@@ -107,7 +108,10 @@ fn main() {
             notify,
             ticks,
             autostart,
-            set_autostart
+            set_autostart,
+            mini::enter_mini,
+            mini::mini_height,
+            mini::leave_mini
         ])
         .run(tauri::generate_context!())
         .expect("could not start Agent Map");

@@ -9,6 +9,7 @@ import {
   engineName,
   groupsOf,
   metersOf,
+  miniOf,
   percentOf,
   sessionFrom,
   tabName,
@@ -242,7 +243,105 @@ function drawPast(node, key, agent) {
   if (isFocused) shut.focus({ preventScroll: true })
 }
 
+let isMini = false
+/** The height the mini window was last given. */
+let miniHeight = 0
+
+function miniSession({ name, state, needsYou, agents }) {
+  const who = (tag, title, said, asks) => el(tag, asks ? 'row needs-you' : 'row', el('span', 'name', title), el('span', 'state', said))
+  return el(
+    'section',
+    '',
+    who('h2', name, state, needsYou),
+    ...(agents.length ? [el('ul', '', ...agents.map(one => who('li', one.name, one.state, one.needsYou)))] : []),
+  )
+}
+
+function miniLimit({ name, percent, note }) {
+  const bar = barOf()
+  setBar(bar, percent)
+  return el('div', 'limit', el('p', 'row', el('span', 'name', name), el('span', 'note', note), el('span', '', percentOf(percent))), bar)
+}
+
+/** As tall as what it shows, or as the settings while they are open. */
+async function sizeMini() {
+  let height = $('#mini-view').offsetHeight
+  if (panel.matches(':popover-open')) height = Math.max(height, panel.offsetTop + panel.scrollHeight + 10)
+  // Not while switching, when the window may be the full one already.
+  if (!isMini || isSwitching || height === miniHeight) return
+  miniHeight = height
+  // Not sized while minimized: asked again at the next look.
+  if (!(await invoke('mini_height', { height }))) miniHeight = 0
+}
+
+function drawMini() {
+  const root = $('#mini-view')
+  const now = Date.now()
+  const notice = $('#notice').textContent
+  const shown = miniOf(sessions, now)
+  // With no session open there is nothing running either, but a failed read is told.
+  setText(root.querySelector('.notice'), notice.startsWith('Could not') ? notice : shown.length ? '' : 'Nothing is running')
+  const limits = sessions.length ? metersOf(sessions[0], sessions, now) : []
+  const key = JSON.stringify([shown, limits])
+  if (root.dataset.key !== key) {
+    root.dataset.key = key
+    root.querySelector('main').replaceChildren(...shown.map(miniSession))
+    root.querySelector('.limits').replaceChildren(...limits.map(miniLimit))
+  }
+  sizeMini().catch(console.error)
+}
+
+/** Where the full window was, also for after it was closed while small. */
+const fullPlace = () => JSON.parse(localStorage.getItem('fullPlace'))
+
+/** Which of the two is on the page. The buttons go with it. */
+function showMini(on) {
+  isMini = on
+  miniHeight = 0
+  $('#mini').setAttribute('aria-pressed', on)
+  $(on ? '#mini-view .buttons' : 'header').append($('#pin'), $('#mini'), $('#settings'))
+  $('#app').hidden = on
+  $('#mini-view').hidden = !on
+  document.documentElement.classList.toggle('is-mini', on)
+}
+
+let isSwitching = false
+
+/** `isKept`: it was small when last closed, so the place kept then is still the full one. */
+async function setMini(on, isKept = false) {
+  if (isSwitching) return
+  isSwitching = true
+  try {
+    if (on) {
+      // Before the window shrinks, so that the map is never fitted to it.
+      opened = null
+      drawDetail()
+      showMini(true)
+      try {
+        const place = await invoke('enter_mini', { at: isKept ? fullPlace() : null })
+        if (!isKept || !fullPlace()) localStorage.setItem('fullPlace', JSON.stringify(place))
+      } catch (error) {
+        showMini(false)
+        throw error
+      }
+    } else {
+      await invoke('leave_mini', { place: fullPlace() })
+      // The page learns of its new size a moment later; until then the map stays hidden.
+      await new Promise(resolve => setTimeout(resolve, 250))
+      showMini(false)
+    }
+    localStorage.setItem('mini', on)
+    $('#mini').focus({ preventScroll: true })
+  } catch (error) {
+    console.error(error)
+  } finally {
+    isSwitching = false
+    draw()
+  }
+}
+
 function draw() {
+  if (isMini) return drawMini()
   if (!sessions.some(one => one.sessionId === chosen)) {
     chosen = (sessions.find(one => one.isBusy) ?? sessions[0])?.sessionId ?? ''
     opened = null
@@ -415,6 +514,8 @@ for (const input of document.querySelectorAll('#notifications input')) {
   input.onchange = () => localStorage.setItem(`notify-${input.value}`, input.checked)
 }
 
+$('#mini').onclick = () => setMini(!isMini)
+panel.addEventListener('toggle', () => isMini && sizeMini().catch(console.error))
 $('#pin').onclick = () => pin($('#pin').getAttribute('aria-pressed') !== 'true')
 if (localStorage.getItem('pinned') === 'true') pin(true)
 panel.addEventListener('beforetoggle', event => {
@@ -434,4 +535,5 @@ addEventListener('keydown', event => {
 const clock = new Channel()
 clock.onmessage = refresh
 invoke('ticks', { channel: clock })
+if (localStorage.getItem('mini') === 'true') setMini(true, true)
 refresh()

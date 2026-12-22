@@ -5,7 +5,7 @@ import { test } from 'node:test'
 // What an earlier look remembered of this agent.
 const SEEN = JSON.stringify({ tester: { model: 'claude-sonnet-5-6', effort: 'low', at: 1 } })
 globalThis.localStorage = { getItem: key => (key === 'seen' ? SEEN : null), setItem: () => {} }
-const { folderName, tabName, claudeOf, claudeShare, contextOf, groupsOf, metersOf, sessionFrom, tokensOf } = await import('./model.js')
+const { folderName, tabName, miniOf, claudeOf, claudeShare, contextOf, groupsOf, metersOf, sessionFrom, tokensOf } = await import('./model.js')
 
 const run = (id, over = {}) => ({ id, kind: id, title: id, status: 'running', parentId: '', startTime: 0, endedAt: 0, ...over })
 const session = (over = {}) =>
@@ -245,4 +245,13 @@ test('an agent whose file is new is listed, and one whose file is gone is not', 
   assert.equal(agentIn(session({ roster, settings: { fresh: file } }), 'fresh').isOnline, false)
   // Files that cannot be read take nothing away.
   assert.deepEqual(names({}), ['builder', 'old', 'Plan'])
+})
+
+test('the mini view lists the sessions at work, with their agents at work and who needs you', () => {
+  const busy = session({ sessionId: 'a', cwd: 'C:\\work\\shop', agents: [run('builder'), run('reviewer', { status: 'completed' })], asking: { builder: {} } })
+  const ready = session({ sessionId: 'b', isBusy: false, state: { status: 'idle' } })
+  assert.deepEqual(miniOf([busy, ready], 61_000), [
+    { id: 'a', name: 'shop', state: 'Working', needsYou: false, agents: [{ name: 'builder', state: 'Needs you 1:01', needsYou: true }] },
+  ])
+  assert.deepEqual(miniOf([ready], 0), [])
 })
