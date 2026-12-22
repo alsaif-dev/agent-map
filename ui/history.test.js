@@ -100,3 +100,21 @@ test('one id written by two processes is not counted over and over', () => {
   // Without a new start, a lower total is an older one and nothing is started again.
   assert.deepEqual(today(after(one(10), one(8), one(10))), { a: [5, 0], Claude: [5, 0] })
 })
+
+test('an odd entry in a saved history is left out, and the good ones are kept', () => {
+  const good = after(session(10, [run('builder', 6, 500)]))
+  const day = dayOf(NOW)
+  const bad = structuredClone(good)
+  Object.assign(bad.seen, { x: null, y: 5, z: {}, w: { at: NOW, runs: { a: null } } })
+  Object.assign(bad.days, { 'not a day': null, [dayOf(NOW - DAY)]: 7 })
+  Object.assign(bad.days[day], { odd: null, shop2: { builder: null, tester: { usd: 'x', tokens: 1 } } })
+  const next = record(bad, [session(15, [run('builder', 8, 700)])], NOW)
+  assert.deepEqual(today(next), { builder: [8, 700], Claude: [7, 0] })
+  assert.deepEqual(Object.keys(next.seen), ['s'])
+  assert.deepEqual(today(bad), { builder: [6, 500], Claude: [4, 0] })
+})
+
+test('one session that cannot be counted does not stop the others', () => {
+  const broken = { ...session(3), sessionId: 'b', runs: null }
+  assert.deepEqual(today(record(emptyHistory(NOW), [broken, session(10)], NOW)), { Claude: [10, 0] })
+})

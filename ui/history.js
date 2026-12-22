@@ -76,6 +76,35 @@ function lookAt(session, before, now, added) {
   return { at: now, startedAt: Math.max(startedAt, was.startedAt ?? 0), total, own: Math.max(was.own, rest), past, runs }
 }
 
+const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isSum = value => Number.isFinite(value) && value >= 0
+const isSeenRun = run => Array.isArray(run) && run.length === 3 && run.every(isSum)
+const isSeen = one => isObject(one) && [one.at, one.startedAt, one.total, one.own, one.past ?? 0].every(Number.isFinite) && isObject(one.runs)
+const only = (object, is) => Object.fromEntries(Object.entries(object).filter(([, value]) => is(value)))
+
+const checked = new WeakSet()
+
+/** What of a saved history can be read: an odd entry is left out, and the rest kept. */
+function sound(saved) {
+  if (checked.has(saved)) return saved
+  const { days, seen, ...history } = isObject(saved) ? saved : {}
+  const each = (object, of) =>
+    Object.fromEntries(Object.entries(isObject(object) ? object : {}).flatMap(([key, value]) => (isObject(value) ? [[key, of(value)]] : [])))
+  const clean = {
+    ...history,
+    version: 1,
+    since: Number.isFinite(history.since) ? history.since : Date.now(),
+    days: each(days, projects => each(projects, people => only(people, sum => isObject(sum) && isSum(sum.usd) && isSum(sum.tokens)))),
+    seen: Object.fromEntries(
+      Object.entries(only(isObject(seen) ? seen : {}, isSeen)).map(([id, one]) => [id, { ...one, runs: only(one.runs, isSeenRun) }]),
+    ),
+  }
+  // The same object where all of it was good, so that nothing is written for having looked.
+  const result = JSON.stringify(clean) === JSON.stringify(saved) ? saved : clean
+  checked.add(result)
+  return result
+}
+
 /**
  * What the sessions have used since last seen. A session never seen counts only if it began after the
  * counting did; of any other, what it used before is not known to be new.
@@ -91,7 +120,14 @@ export function additions(seen, since, sessions, now) {
     const before = own(seen, id)
     const isNew = session.startedAt >= since && session.startedAt > now - KEPT_SEEN
     const found = []
-    const after = lookAt(session, before, now, found)
+    let after
+    // One that cannot be worked out must not stop the others being counted.
+    try {
+      after = lookAt(session, before, now, found)
+    } catch (error) {
+      console.error(error)
+      continue
+    }
     if (before || isNew) added.push(...found)
     if (!before && (!isNew || session.isPartial)) after.own = Math.max(0, after.own)
     // Everything but the time of the look, which alone is written once a day, to keep it from being
@@ -105,7 +141,8 @@ export function additions(seen, since, sessions, now) {
 }
 
 /** The history with what is new counted to today. The same object where nothing changed. */
-export function record(history, sessions, now) {
+export function record(saved, sessions, now) {
+  const history = sound(saved)
   const { seen, added } = additions(history.seen, history.since, sessions, now)
   const oldest = daysBack(now, KEPT_DAYS - 1)
   const gone = Object.keys(history.days).filter(day => day < oldest)
@@ -129,7 +166,8 @@ export function record(history, sessions, now) {
 }
 
 /** What the panel shows: `period` days up to today, of one project or (`project` '') of all. */
-export function summaryOf(history, { period, project }, now) {
+export function summaryOf(saved, { period, project }, now) {
+  const history = sound(saved)
   const projects = [...new Set(Object.values(history.days).flatMap(Object.keys))].sort((a, b) => a.localeCompare(b))
   const sums = new Map()
   const bars = Array.from({ length: period }, (_, i) => {

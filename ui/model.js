@@ -1,5 +1,7 @@
 // Turns what a session shares into what the map shows.
 
+import { cleanSession, rosterEntries } from './clean.js'
+
 const DONE_FOR = 20_000
 
 // Plugins whose agents are left out, running or not.
@@ -47,13 +49,13 @@ function kept(key, fallback) {
 
 /** The agents seen last, for a session that lists none before its first message. */
 function rosterOf(own) {
-  if (own.length === 0) return kept('roster', [])
+  if (own.length === 0) return rosterEntries(kept('roster', []))
   localStorage.setItem('roster', JSON.stringify(own))
   return own
 }
 
 /** The model and effort an agent ran on last, in any session: Claude Code tells only once it runs. */
-const seen = kept('seen', {})
+const seen = Object.fromEntries(Object.entries(kept('seen', {})).filter(([, one]) => typeof one?.model === 'string'))
 
 function remember(runs) {
   const before = JSON.stringify(seen)
@@ -136,23 +138,16 @@ function modelName(id) {
 }
 
 /** Makes the mod's bare facts into a session. */
-export function sessionFrom({ agents = {}, roster = {}, calls, results = {}, asking = {}, ...facts }) {
+export function sessionFrom(raw) {
+  const { agents, roster, results, ...facts } = cleanSession(raw)
   const runs = Object.values(agents)
   remember(runs)
   const session = {
-    model: '',
-    effort: '',
-    cwd: '',
-    task: '',
-    usage: {},
     ...facts,
     // An older mod, which told no isPartial either, said false when it did not know.
     isBusy: facts.isPartial === undefined ? facts.isBusy || null : facts.isBusy,
-    // Left out by an older mod, which tells no calls.
-    calls,
-    asking,
     agents: runs.filter(run => isShown(run.kind)).map(run => ({ ...run, result: results[run.id] ?? '' })),
-    roster: withFiles(rosterOf(Object.values(roster)), facts.settings)
+    roster: withFiles(rosterOf(roster), facts.settings)
       .filter(one => isShown(one.name))
       .sort((a, b) => a.name.localeCompare(b.name)),
   }

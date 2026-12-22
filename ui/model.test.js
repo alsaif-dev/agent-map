@@ -6,6 +6,8 @@ import { test } from 'node:test'
 const SEEN = JSON.stringify({ tester: { model: 'claude-sonnet-5-6', effort: 'low', at: 1 } })
 globalThis.localStorage = { getItem: key => (key === 'seen' ? SEEN : null), setItem: () => {} }
 const { folderName, tabName, miniOf, claudeOf, claudeShare, contextOf, groupsOf, metersOf, sessionFrom, tokensOf } = await import('./model.js')
+const { alertsOf } = await import('./alerts.js')
+const { emptyHistory, record } = await import('./history.js')
 
 const run = (id, over = {}) => ({ id, kind: id, title: id, status: 'running', parentId: '', startTime: 0, endedAt: 0, ...over })
 const session = (over = {}) =>
@@ -262,4 +264,67 @@ test('the mini view keeps a ready session that still has an agent at work, not o
   const left = session({ ...over, sessionId: 'a', agents: [run('builder', { status: 'completed' }), run('Explore', { parentId: 'builder' })] })
   const idle = session({ ...over, sessionId: 'b', agents: [run('reviewer', { status: 'idle' })] })
   assert.deepEqual(miniOf([left, idle], 0).map(one => [one.id, one.state, one.agents.map(agent => agent.name)]), [['a', 'Ready', ['Explore']]])
+})
+
+// A file the mod did not write well must never stop the page: every field, with every wrong type.
+const FULL = {
+  sessionId: 's', startedAt: 1, updatedAt: 2, isStale: false, title: 'A title', cwd: 'C:\\x\\scratch-workspaces\\a\\b\\scratch-1-2',
+  model: 'claude-opus-5-6', effort: 'high', task: 'Do it', isBusy: true, isPartial: false,
+  state: { status: 'waiting', waitingFor: 'input needed' },
+  usage: {
+    usd: 2,
+    context: { tokens: 5 },
+    rateLimits: [{ kind: 'five_hour', percentUsed: 5, resetsAt: '2099-01-01T00:00:00Z' }],
+    breakdown: { parts: [{ id: 'skills', tokens: 3 }], total: 3, max: 10, source: 'env', isOn: true },
+  },
+  agents: {
+    r: { id: 'r', kind: 'builder', title: 't', status: 'running', model: 'claude-sonnet-5-6', effort: 'low', parentId: '', startTime: 1, endedAt: 0, tokens: 2, window: 9, used: { usd: 1 } },
+  },
+  roster: { builder: { name: 'builder', source: 'userSettings', description: 'd' } },
+  calls: { '': [{ id: 'c', tool: 'Agent', detail: 't' }], r: [{ id: 'd', tool: 'Read', detail: 'a.js' }] },
+  asking: { r: { tool: 'Bash', detail: 'x' } },
+  results: { r: 'done' },
+  settings: { builder: { model: 'opus', effort: 'max', description: 'd' } },
+}
+
+function paths(value, at = []) {
+  if (typeof value !== 'object') return [at]
+  return [...(at.length ? [at] : []), ...Object.entries(value).flatMap(([key, one]) => paths(one, [...at, key]))]
+}
+
+/** All that the page works out from the sessions. */
+function everything(raw) {
+  const it = sessionFrom(raw)
+  claudeOf(it)
+  tabName(it)
+  claudeShare(it)
+  contextOf(it)
+  metersOf(it, [it], 10)
+  for (const agent of groupsOf(it, 10).flatMap(group => group.agents)) {
+    for (const value of [agent.name, agent.about, agent.model, agent.state, agent.task, agent.action, agent.tokens]) assert.equal(typeof value, 'string')
+    for (const run of agent.past) assert.equal(typeof run.result, 'string')
+  }
+  miniOf([it], 10)
+  const { look } = alertsOf(new Map(), [it], 10)
+  alertsOf(look, [it], 10_000)
+  const history = record(emptyHistory(0), [it], 10)
+  assert.ok(!JSON.stringify(history).includes('null'), 'nothing unknown is recorded')
+  return it
+}
+
+test('every field of a session with a wrong type reads as its default', () => {
+  everything(structuredClone(FULL))
+  for (const path of paths(FULL)) {
+    if (path[0] === 'sessionId') continue
+    for (const wrong of [null, 12345, 'text', true, [], [1], [null], {}, { a: 1 }]) {
+      const raw = structuredClone(FULL)
+      path.slice(0, -1).reduce((at, key) => at[key], raw)[path.at(-1)] = wrong
+      assert.doesNotThrow(() => everything(raw), `${path.join('.')} = ${JSON.stringify(wrong)}`)
+    }
+  }
+})
+
+test('a wrong type is read as the field left out', () => {
+  const it = session({ cwd: 12345, title: 7, model: {}, task: null, usage: { usd: '3', rateLimits: {} }, roster: [1], agents: undefined, calls: 4 })
+  assert.deepEqual([it.cwd, it.title, it.model, it.task, it.usage.usd, it.usage.rateLimits, it.roster, it.calls], ['', undefined, '', '', undefined, [], [], undefined])
 })

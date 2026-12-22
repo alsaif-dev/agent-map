@@ -389,10 +389,15 @@ function draw() {
   drawDetail(agents.find(agent => agent.id === opened))
 }
 
-/** One session that makes no sense does not hide the others. */
+/** One session that makes no sense does not hide the others: what a drawing needs of it is tried here. */
 function read(raw) {
   try {
-    return [sessionFrom(raw)]
+    const session = sessionFrom(raw)
+    tabName(session)
+    claudeOf(session)
+    contextOf(session)
+    groupsOf(session, Date.now())
+    return [session]
   } catch (error) {
     console.error(error)
     return []

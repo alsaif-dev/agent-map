@@ -80,3 +80,8 @@ test("a hidden agent's question is told as Claude needing you", () => {
   const asking = session({ agents: [run(hidden)], asking: { [hidden]: { tool: 'Bash' } }, state: { status: 'waiting', waitingFor: 'worker request' } })
   assert.deepEqual(watch(session({ agents: [run(hidden)] }), asking, asking), [[], ['Claude needs you'], []])
 })
+
+test('one session that cannot be told of does not stop the others', () => {
+  const broken = { ...session(), sessionId: 'b', runs: null }
+  assert.deepEqual(watch([broken, session()], [broken, asks]), [[], ['Claude needs you']])
+})

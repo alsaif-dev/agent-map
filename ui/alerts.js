@@ -75,7 +75,13 @@ export function alertsOf(look, sessions, now) {
       if (before) next.set(session.sessionId, before)
       continue
     }
-    next.set(session.sessionId, lookAt(session, before, now, found))
+    // One that cannot be worked out must not keep the others from being told of.
+    try {
+      next.set(session.sessionId, lookAt(session, before, now, found))
+    } catch (error) {
+      console.error(error)
+      if (before) next.set(session.sessionId, before)
+    }
   }
   const events = Object.entries(TITLES).flatMap(([kind, title]) => {
     const own = found.filter(one => one.kind === kind)
