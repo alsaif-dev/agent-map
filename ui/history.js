@@ -37,35 +37,48 @@ const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefin
 
 const whoIs = kind => (kind && !isShown(kind) ? OTHERS : nameOf(kind || '') || 'Agent')
 
-/** What a session has used beyond what was last seen of it, and what is seen of it now. */
+/**
+ * What a session has used beyond what was last seen of it, and what is seen of it now. Claude Code keeps
+ * a resumed session's id and whole total, but starts it anew (`startedAt`), with no agents, and what an
+ * agent used from zero. `isPartial` then says that the total holds more than the agents told.
+ */
 function lookAt(session, before, now, added) {
-  const total = session.usage.usd
+  const startedAt = session.startedAt ?? 0
   const project = tabName(session)
   const add = (who, usd, tokens = 0) => {
     if (usd > SLACK || tokens > 0) added.push({ project, who, usd: Math.max(0, usd), tokens })
   }
-  // A total that went down was started again, so all of the new one is new.
-  const was = before && total >= before.total - SLACK ? before : { own: 0, runs: {} }
+  // Counted from zero again: a new start with a lower total, all of which the agents account for. A lower
+  // one without that is an older one, as where two processes write the same session.
+  const isAgain = before && !session.isPartial && session.usage.usd < before.total - SLACK && startedAt > before.startedAt
+  const was = before && !isAgain ? before : { startedAt, total: 0, own: 0, past: 0, runs: {} }
+  const total = Math.max(was.total, session.usage.usd)
+  // What earlier counts of agents came to, which stays theirs.
+  let past = was.past ?? 0
   const runs = { ...was.runs }
   for (const run of session.runs) {
     const usd = run.used?.usd ?? 0
     const tokens = run.tokens ?? 0
-    let [seenUsd, seenTokens] = own(runs, run.id) ?? [0, 0]
-    if (usd < seenUsd - SLACK) [seenUsd, seenTokens] = [0, 0]
-    add(whoIs(run.kind), usd - seenUsd, Math.max(0, tokens - seenTokens))
+    let [seenUsd, seenTokens, seenStart] = own(runs, run.id) ?? [0, 0, startedAt]
+    if (usd < seenUsd - SLACK && startedAt > seenStart) {
+      past += seenUsd
+      seenUsd = 0
+    }
     // Tokens shrink when an agent's context is compacted, which is no new start.
-    runs[run.id] = [Math.max(usd, seenUsd), Math.max(tokens, seenTokens)]
+    add(whoIs(run.kind), usd - seenUsd, Math.max(0, tokens - seenTokens))
+    runs[run.id] = [Math.max(usd, seenUsd), Math.max(tokens, seenTokens), Math.max(startedAt, seenStart)]
   }
   // Claude's is what the agents did not use. Their price and the total are not read at one moment, so
   // only what goes beyond the most counted so far is new.
-  const rest = total - Object.values(runs).reduce((sum, [usd]) => sum + usd, 0)
-  add(session.isPartial ? UNKNOWN : CLAUDE, rest - was.own)
-  return { at: now, total, own: Math.max(was.own, rest), runs }
+  const rest = total - past - Object.values(runs).reduce((sum, [usd]) => sum + usd, 0)
+  // Of a partial one never seen, the rest may be from long ago.
+  if (before || !session.isPartial) add(session.isPartial ? UNKNOWN : CLAUDE, rest - was.own)
+  return { at: now, startedAt: Math.max(startedAt, was.startedAt ?? 0), total, own: Math.max(was.own, rest), past, runs }
 }
 
 /**
- * What the sessions have used since last seen. A session never seen counts in full only if it began
- * after the counting did; of any other, what it used before is not known to be new.
+ * What the sessions have used since last seen. A session never seen counts only if it began after the
+ * counting did; of any other, what it used before is not known to be new.
  */
 export function additions(seen, since, sessions, now) {
   const next = { ...seen }
@@ -80,10 +93,11 @@ export function additions(seen, since, sessions, now) {
     const found = []
     const after = lookAt(session, before, now, found)
     if (before || isNew) added.push(...found)
-    else after.own = Math.max(0, after.own)
-    const same = before && JSON.stringify([before.total, before.own, before.runs]) === JSON.stringify([after.total, after.own, after.runs])
-    // The time alone is written once a day, to keep it from being dropped as long gone.
-    if (same && now - before.at < DAY) continue
+    if (!before && (!isNew || session.isPartial)) after.own = Math.max(0, after.own)
+    // Everything but the time of the look, which alone is written once a day, to keep it from being
+    // dropped as long gone.
+    const told = one => JSON.stringify([one.startedAt, one.total, one.own, one.past, one.runs])
+    if (before && told(before) === told(after) && now - before.at < DAY) continue
     next[id] = after
     isChanged = true
   }

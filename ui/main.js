@@ -532,13 +532,14 @@ async function deleteData() {
   let error = ''
   try {
     await invoke('delete_data')
-    // Begun anew from what the sessions have used by now, which is then never counted.
-    history = record(emptyHistory(Date.now()), sessions, Date.now())
-    historyError = ''
-    await keepHistory()
   } catch (cause) {
     error = `Could not delete it all: ${cause}`
   }
+  // Also after a failure, so that what was to go does not come back. Begun anew from what the sessions
+  // have used by now, which is then never counted.
+  history = record(emptyHistory(Date.now()), sessions, Date.now())
+  historyError = ''
+  await keepHistory()
   isDeleting = false
   setText($('#delete-error'), error)
   askDelete(false)

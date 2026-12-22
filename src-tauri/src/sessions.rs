@@ -278,7 +278,7 @@ fn settings_of(text: &str) -> Option<(String, Settings)> {
     Some((name, Settings { model, effort: field("effort").unwrap_or_default(), description }))
 }
 
-fn parse(path: &PathBuf) -> Option<Session> {
+pub(crate) fn parse(path: &Path) -> Option<Session> {
     if fs::metadata(path).ok()?.len() > MAX_BYTES {
         return None;
     }

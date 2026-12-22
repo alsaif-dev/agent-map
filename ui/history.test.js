@@ -27,8 +27,8 @@ test('the same totals seen twice add nothing, and growth adds the difference', (
   assert.deepEqual(today(record(one, [session(15, [run('builder', 8, 700)])], NOW)), { builder: [8, 700], Claude: [7, 0] })
 })
 
-test('a total that went down was started again, so all of it is new', () => {
-  assert.deepEqual(today(after(session(10, [run('builder', 6, 500)]), session(2, [run('x', 1, 50)]))), { builder: [6, 500], x: [1, 50], Claude: [5, 0] })
+test('a total that went down after a new start was started again, so all of it is new', () => {
+  assert.deepEqual(today(after(session(10, [run('builder', 6, 500)]), session(2, [run('x', 1, 50)], { startedAt: NOW + 1 }))), { builder: [6, 500], x: [1, 50], Claude: [5, 0] })
 })
 
 test('a price told late is not counted twice', () => {
@@ -53,7 +53,8 @@ test('opening the app again counts nothing twice', () => {
 
 test('hidden agents are one row, an unseen remainder is not known, and no usage is skipped', () => {
   const hidden = run('h', 2, 10, 'feature-dev:code-architect')
-  assert.deepEqual(today(after(session(5, [hidden], { isPartial: true }))), { 'Not known': [3, 0], 'Other agents': [2, 10] })
+  const partial = (usd, runs) => session(usd, runs, { isPartial: true })
+  assert.deepEqual(today(after(partial(0, []), partial(5, [hidden]))), { 'Not known': [3, 0], 'Other agents': [2, 10] })
   assert.equal(additions({}, 0, [session(undefined, [hidden]), session(5, [], { isPartial: null })], NOW).added.length, 0)
 })
 
@@ -69,4 +70,33 @@ test('usage goes to the day it was seen and to its project, and old days go', ()
   const later = record(history, [], NOW + 366 * DAY)
   assert.deepEqual(Object.keys(later.days), [dayOf(NOW + DAY)])
   assert.deepEqual(later.seen, {})
+})
+
+/** The session as `claude --resume` leaves it: its whole total back, a new start, and no agents. */
+const resumed = (usd, runs = []) => session(usd, runs, { startedAt: NOW + 10, isPartial: true })
+
+test('a resumed session adds only what is used after it, also with the app opened again in between', () => {
+  const first = after(session(0.0208, [run('a', 0.0032, 100)]))
+  let history = JSON.parse(JSON.stringify(first))
+  history = record(history, [resumed(0.0208)], NOW)
+  assert.deepEqual(today(history), today(first))
+  history = record(history, [resumed(0.0228, [run('a', 0.0005, 100)])], NOW)
+  assert.deepEqual(today(history), { a: [0.0037, 100], Claude: [0.0176, 0], 'Not known': [0.0015, 0] })
+  history = record(JSON.parse(JSON.stringify(history)), [resumed(0.0228, [run('a', 0.0005, 100)])], NOW + 1000)
+  assert.deepEqual(today(history), { a: [0.0037, 100], Claude: [0.0176, 0], 'Not known': [0.0015, 0] })
+})
+
+test('of a session first seen resumed, only its agents count and the rest of its total is a baseline', () => {
+  assert.deepEqual(today(after(resumed(0.0208))), {})
+  assert.deepEqual(today(after(resumed(0.0208), resumed(0.0228, [run('a', 0.0005, 100)]))), { a: [0.0005, 100], 'Not known': [0.0015, 0] })
+  assert.deepEqual(today(after(resumed(0.0228, [run('a', 0.0005, 100)]))), { a: [0.0005, 100] })
+})
+
+test('one id written by two processes is not counted over and over', () => {
+  const one = usd => session(usd, [run('a', usd / 2)])
+  const other = usd => resumed(usd)
+  const history = after(one(10), other(8), one(10), other(8), one(10))
+  assert.deepEqual(today(history), { a: [5, 0], Claude: [5, 0] })
+  // Without a new start, a lower total is an older one and nothing is started again.
+  assert.deepEqual(today(after(one(10), one(8), one(10))), { a: [5, 0], Claude: [5, 0] })
 })

@@ -844,6 +844,19 @@ html.is-mini {
 #history .modes span {
   white-space: nowrap;
 }
+/* One height for every control, and the period buttons on one line. */
+#history .modes,
+#history select {
+  height: 32px;
+}
+#history .modes {
+  flex: none;
+}
+#history .modes span {
+  height: 100%;
+  padding-block: 0;
+  line-height: 30px;
+}
 #history select {
   flex: 1;
   min-width: 120px;
