@@ -289,10 +289,14 @@ function drawMini() {
     root.querySelector('.limits').replaceChildren(...limits.map(miniLimit))
   }
   sizeMini().catch(console.error)
+  // Looked up as it goes, as it may be moved and then closed.
+  if (!isSwitching) invoke('mini_at').then(keepMiniPlace).catch(console.error)
 }
 
-/** Where the full window was, also for after it was closed while small. */
+/** Where each window was, also for after the app was closed. */
 const fullPlace = () => JSON.parse(localStorage.getItem('fullPlace'))
+const miniPlace = () => JSON.parse(localStorage.getItem('miniPlace'))
+const keepMiniPlace = at => at && localStorage.setItem('miniPlace', JSON.stringify(at))
 
 /** Which of the two is on the page. The buttons go with it. */
 function showMini(on) {
@@ -318,14 +322,15 @@ async function setMini(on, isKept = false) {
       drawDetail()
       showMini(true)
       try {
-        const place = await invoke('enter_mini', { at: isKept ? fullPlace() : null })
+        // With none of its own yet it goes where the full window is, or was before the app was closed.
+        const place = await invoke('enter_mini', { at: miniPlace() ?? (isKept ? fullPlace() : null) })
         if (!isKept || !fullPlace()) localStorage.setItem('fullPlace', JSON.stringify(place))
       } catch (error) {
         showMini(false)
         throw error
       }
     } else {
-      await invoke('leave_mini', { place: fullPlace() })
+      keepMiniPlace(await invoke('leave_mini', { place: fullPlace() }))
       // The page learns of its new size a moment later; until then the map stays hidden.
       await new Promise(resolve => setTimeout(resolve, 250))
       showMini(false)

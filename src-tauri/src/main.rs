@@ -70,6 +70,16 @@ fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// Where it starts with Windows already, what Windows starts is this exe, also after it was moved.
+fn keep_autostart(app: &tauri::AppHandle) {
+    let launch = app.autolaunch();
+    if launch.is_enabled().unwrap_or(false) {
+        if let Err(error) = launch.enable() {
+            eprintln!("could not update the start with Windows setting: {error}");
+        }
+    }
+}
+
 /// Opening it a second time brings the window there is to the front.
 fn show(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
@@ -101,6 +111,11 @@ fn main() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .manage(Mutex::new(reader))
+        .manage(Mutex::new(mini::Spot::default()))
+        .setup(|app| {
+            keep_autostart(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             sessions,
             pin,
@@ -111,6 +126,7 @@ fn main() {
             set_autostart,
             mini::enter_mini,
             mini::mini_height,
+            mini::mini_at,
             mini::leave_mini
         ])
         .run(tauri::generate_context!())

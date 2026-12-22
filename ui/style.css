@@ -743,6 +743,8 @@ html.is-mini {
   color: var(--ink);
 }
 #mini-view .limits:not(:empty) {
+  /* The footer's own limits have no box of their own. */
+  display: block;
   margin-top: 10px;
   font-size: 13px;
 }

@@ -74,3 +74,9 @@ test('Claude is done only from work to a Ready that holds', () => {
   assert.deepEqual(watch(waits, ready(), session(), session()), [[], [], [], []])
   assert.deepEqual(watch(asks, ready(), ready()), [[], [], []])
 })
+
+test("a hidden agent's question is told as Claude needing you", () => {
+  const hidden = 'feature-dev:code-architect'
+  const asking = session({ agents: [run(hidden)], asking: { [hidden]: { tool: 'Bash' } }, state: { status: 'waiting', waitingFor: 'worker request' } })
+  assert.deepEqual(watch(session({ agents: [run(hidden)] }), asking, asking), [[], ['Claude needs you'], []])
+})

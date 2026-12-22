@@ -255,3 +255,11 @@ test('the mini view lists the sessions at work, with their agents at work and wh
   ])
   assert.deepEqual(miniOf([ready], 0), [])
 })
+
+test('the mini view keeps a ready session that still has an agent at work, not one with an idle teammate', () => {
+  const over = { isBusy: false, state: { status: 'idle' } }
+  // Started by an agent that has ended, so Claude waits for nothing.
+  const left = session({ ...over, sessionId: 'a', agents: [run('builder', { status: 'completed' }), run('Explore', { parentId: 'builder' })] })
+  const idle = session({ ...over, sessionId: 'b', agents: [run('reviewer', { status: 'idle' })] })
+  assert.deepEqual(miniOf([left, idle], 0).map(one => [one.id, one.state, one.agents.map(agent => agent.name)]), [['a', 'Ready', ['Explore']]])
+})

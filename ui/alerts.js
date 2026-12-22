@@ -15,7 +15,8 @@ const agentName = run => nameOf(run.kind || '') || 'Agent'
 /** One session against how it was last seen; `before` is undefined the first time, which tells nothing. */
 function lookAt(session, before, now, found) {
   const { state, action } = claudeOf(session)
-  const asking = session.runs.filter(run => run.id in session.asking).map(run => run.id)
+  // The agents that are shown: one left out cannot be named, so its question is told as Claude's.
+  const asking = session.agents.filter(run => run.id in session.asking).map(run => run.id)
   const next = {
     state,
     asking,

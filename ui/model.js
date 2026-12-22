@@ -337,6 +337,7 @@ function agentOf({ name, description }, session, now) {
     model: engineOf(name, lead, session),
     isOnline: lead !== undefined,
     isAsking: Boolean(lead?.now.isAsking),
+    isAtWork: active.some(isWaitedFor),
     isFailed: !lead && isFresh && last.status === 'failed',
     state: lead ? `${active.length > 1 ? `${active.length} at once, ` : ''}${lead.now.state}` : isFresh ? wordFor(last.status) : 'Offline',
     task: lead ? active.map(run => run.title).join('; ') : last ? `Last: ${last.title}` : '',
@@ -376,19 +377,18 @@ export function groupsOf(session, now) {
     .filter(group => group.agents.length > 0)
 }
 
-/** The mini view's sessions: each with something going on, and its agents at work. */
+/** The mini view's sessions: each with something going on, Claude's or an agent's, and its agents. */
 export function miniOf(sessions, now) {
   return sessions
     .map(session => ({ session, state: claudeOf(session).state }))
-    .filter(one => one.state !== 'Ready')
-    .map(({ session, state }) => ({
+    .map(one => ({ ...one, agents: groupsOf(one.session, now).flatMap(group => group.agents).filter(agent => agent.isOnline) }))
+    // Claude can be ready while an agent it did not start itself still works.
+    .filter(({ state, agents }) => state !== 'Ready' || agents.some(agent => agent.isAtWork))
+    .map(({ session, state, agents }) => ({
       id: session.sessionId,
       name: tabName(session),
       state,
       needsYou: state === 'Needs you',
-      agents: groupsOf(session, now)
-        .flatMap(group => group.agents)
-        .filter(agent => agent.isOnline)
-        .map(({ name, state, isAsking }) => ({ name, state, needsYou: isAsking })),
+      agents: agents.map(({ name, state, isAsking }) => ({ name, state, needsYou: isAsking })),
     }))
 }
