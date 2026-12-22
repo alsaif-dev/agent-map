@@ -1,6 +1,6 @@
 import { alertsOf } from './alerts.js'
 import { drawConnect, isUnconnected, look as lookAtClaude } from './connect.js'
-import { emptyHistory, record, summaryOf } from './history.js'
+import { dayOf, emptyHistory, record, summaryOf } from './history.js'
 import { fit, SPARE, zoom } from './layout.js'
 import { drawLines, pace } from './lines.js'
 import {
@@ -505,12 +505,21 @@ function whoRow({ name, kind, share, tokens }) {
 
 /** The projects to pick from, kept as they are while the same, so that an open list does not close. */
 function drawProjects(select, projects) {
+  // There is nothing to pick between where there is one.
+  select.hidden = projects.length < 2
   const key = JSON.stringify(projects)
   if (select.dataset.key === key) return
   select.dataset.key = key
   const chosen = select.value
-  select.replaceChildren(new Option('All projects', ''), ...projects.map(name => new Option(name, name)))
-  select.value = projects.includes(chosen) ? chosen : ''
+  // The options alone: beside them is the button that is styled, where the browser can.
+  for (const option of [...select.options]) option.remove()
+  select.append(...[['', 'All projects'], ...projects.map(name => [name, name])].map(([value, name]) => {
+    const option = new Option('', value)
+    option.title = name
+    option.append(el('span', '', name))
+    return option
+  }))
+  select.value = projects.length > 1 && projects.includes(chosen) ? chosen : ''
 }
 
 function drawHistory() {
@@ -522,20 +531,25 @@ function drawHistory() {
   historyPanel.querySelector('.some').hidden = empty !== ''
   if (empty) return
   drawProjects(select, summary.projects)
-  const { total, agentShare, bars, who } = summary
+  const { total, agentShare, bars, who, since } = summary
   setText(historyPanel.querySelector('.headline'), total > 0 ? `Your agents did ${percentOf(agentShare)} of the usage` : 'Nothing recorded in this period.')
 
+  // One day says no more than the list below does.
+  const isOneDay = bars.length < 2
   const chart = historyPanel.querySelector('.by-day')
-  chart.hidden = period === 1 || total === 0
+  chart.hidden = isOneDay || total === 0
+  const counted = isOneDay && period > 1 ? ` Counted since ${dayName(dayOf(since))}.` : ''
+  setText(historyPanel.querySelector('.note'), `Shares are by estimated price.${counted}`)
   const key = JSON.stringify([bars, who])
   if (historyPanel.dataset.key === key) return
   historyPanel.dataset.key = key
   const most = Math.max(...bars.map(bar => bar.claude + bar.agents + bar.unknown))
+  chart.style.setProperty('--days', bars.length)
   chart.querySelector('.chart').replaceChildren(...bars.map(bar => dayColumn(bar, most)))
   const [first, last] = chart.querySelector('.ends').children
   setText(first, dayName(bars[0].day))
   setText(last, dayName(bars.at(-1).day))
-  const legend = PARTS_OF_A_DAY.filter(([kind]) => kind !== 'unknown' || bars.some(bar => bar.unknown > 0)).reverse()
+  const legend = PARTS_OF_A_DAY.filter(([kind]) => bars.some(bar => bar[kind] > 0)).reverse()
   chart.querySelector('figcaption').replaceChildren(...legend.map(([kind, name]) => el('span', kind, el('i'), name)))
   historyPanel.querySelector('.who').replaceChildren(...who.map(whoRow))
 }

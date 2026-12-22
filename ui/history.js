@@ -189,10 +189,13 @@ export function summaryOf(saved, { period, project }, now) {
   })
   const total = bars.reduce((sum, bar) => sum + bar.claude + bar.agents + bar.unknown, 0)
   const share = usd => (total > 0 ? (usd / total) * 100 : 0)
+  // What the chart shows starts where the counting did.
+  const [since] = [dayOf(history.since), ...Object.keys(history.days)].sort()
   return {
     isEmpty: projects.length === 0,
     projects,
-    bars,
+    since: history.since,
+    bars: bars.filter(bar => bar.day >= since),
     total,
     agentShare: share(bars.reduce((sum, bar) => sum + bar.agents, 0)),
     who: [...sums]

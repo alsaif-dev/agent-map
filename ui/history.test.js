@@ -64,7 +64,8 @@ test('usage goes to the day it was seen and to its project, and old days go', ()
   const all = summaryOf(history, { period: 7, project: '' }, NOW + DAY)
   assert.deepEqual(all.projects, ['A chat', 'shop'])
   assert.deepEqual(all.bars.slice(-2).map(bar => [bar.day, bar.claude, bar.agents]), [[dayOf(NOW), 10, 0], [dayOf(NOW + DAY), 4, 1]])
-  assert.equal(all.bars.length, 7)
+  // Days before the counting began take no room.
+  assert.equal(all.bars.length, 2)
   assert.equal(summaryOf(history, { period: 30, project: 'shop' }, NOW + DAY).total, 14)
   assert.equal(summaryOf(history, { period: 1, project: 'A chat' }, NOW + DAY).agentShare, 100)
   const later = record(history, [], NOW + 366 * DAY)
@@ -125,4 +126,16 @@ test('after a restart only the growth across it is not known; what follows is Cl
   // And again at the next restart, also one first seen after the app was closed.
   const again = session(25, [], { startedAt: NOW + 20, isPartial: true })
   assert.deepEqual(today(record(JSON.parse(JSON.stringify(history)), [again], NOW + 1)), { Claude: [16, 0], 'Not known': [8, 0], a: [1, 100] })
+})
+
+test('the days shown start where the counting did, within the period', () => {
+  const history = record(emptyHistory(NOW - 40 * DAY), [], NOW)
+  const bars = (saved, period) => summaryOf(saved, { period, project: '' }, NOW).bars
+  assert.equal(bars(history, 30).length, 30)
+  assert.equal(bars(emptyHistory(NOW - 4 * DAY), 30).length, 5)
+  assert.equal(bars(emptyHistory(NOW - 4 * DAY), 1).length, 1)
+  assert.deepEqual(bars(emptyHistory(NOW), 7).map(bar => bar.day), [dayOf(NOW)])
+  // A day kept from before the time it says counting began is still shown.
+  const older = { ...emptyHistory(NOW), days: { [dayOf(NOW - 2 * DAY)]: { shop: { '': { usd: 1, tokens: 0 } } } } }
+  assert.equal(bars(older, 7).length, 3)
 })
