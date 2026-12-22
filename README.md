@@ -1,47 +1,163 @@
 # Agent Map
 
-A private desktop window that shows what Claude and its agents are doing, live, across every
-session on this PC that runs the session-panel mod.
+A small Windows window that shows what Claude Code and its agents are doing, live, across every
+session on your PC.
 
-- The mod writes one file a session to `~/.agent-map/sessions/<session id>.json`.
-- This app reads that folder twice a second and does all the rest: it uses no network, and takes
-  away a file a crash left there after a day.
-- Claude is the main station, and each section of agents has its color. A line runs to an agent only
-  while it is in use, and trains run on it while it works. Click an agent for what it is for, its finished tasks and what it handed back.
+Agent Map is an unofficial project. It is not made or endorsed by Anthropic.
+
+![The map: Claude on top, its agents below, plan limits at the bottom](docs/map.png)
+
+## What you need
+
+- Windows 11. (The app uses Microsoft's WebView2, which Windows 11 has.)
+- [Claude Code](https://claude.com/claude-code) with support for plugins that have hook modules.
+  Tested with 2.1.351.
+
+## Install
+
+Run `Agent Map_1.0.0_x64-setup.exe`. It installs for you alone, without administrator rights, and
+adds a Start menu entry.
+
+The installer is not signed, so Windows may warn that it does not know the publisher. If you trust
+where you got it, choose **More info**, then **Run anyway**.
+
+To update, run the newer installer. If you let it uninstall the old version first, it also
+disconnects Claude Code and turns off "Start with Windows": connect and tick it again afterwards.
+
+## Connect
+
+Agent Map hears from Claude Code through a small plugin, `session-panel`, that comes with it. Open
+Agent Map and press **Connect**, on the empty window or in the settings (the gear). Then restart any
+Claude sessions that are already open.
+
+The settings show whether it is connected, and have **Disconnect**. If the plugin is connected from
+another folder, such as a copy of this repository, they offer to use the app's own copy instead.
+Nothing about your Claude Code setup changes without a click.
+
+If the app cannot find the `claude` command, it shows these two commands for you to run, with the
+right folder filled in:
+
+    claude plugin marketplace add "<installation folder>\claude"
+    claude plugin install session-panel@agent-map --scope user
+
+`claude plugin disable session-panel@agent-map` turns the plugin off.
+
+## What you see
+
+- Each open session has a tab with its project folder's name. With no folder it has the session's name
+  from the Claude desktop app.
+- Claude is the main station, and each group of agents has its color. A line runs to an agent only
+  while it is in use, and trains run on it while it works. Click an agent for what it is for, its
+  finished tasks and what it handed back.
 - Claude's and each agent's state is what it is doing at that moment: working, thinking, waiting for
   its agents, or waiting for you.
 - The percentage beside a name is its part of the session's usage, by Claude Code's own price
-  estimate. Tokens are counted as Claude Code shows them. The limits are your plan's.
-- At the bottom, the context is shown as in the desktop app: what fills it, and where it compacts by
-  itself. Beside it are the limits, the 5-hour one counting down to its reset.
-- The map sizes itself to the window, so there is nothing to scroll. The pin keeps it over other apps.
+  estimate. Tokens are counted as Claude Code shows them.
+- At the bottom is the context, as in the desktop app: what fills it, and where it compacts by itself.
+  Beside it are your plan's limits, the 5-hour one counting down to its reset.
+- The map sizes itself to the window. The pin keeps it over other apps.
 - An agent's model and effort are those it runs on, else those its file in `.claude/agents` sets, else
   the last ones seen. A built-in agent that has not run yet shows none.
-- A tab has its project folder's name. With no folder it has the session's name from the desktop app,
-  the one thing read from its transcript in `~/.claude/projects`.
 - Your agents are listed from their files in `.claude/agents`, so a new one shows up by itself, and a
   deleted one goes. Built-in and plugin agents are the ones a session has offered.
 - A session leaves the list when it closes, or a minute after it stops writing.
-- The gear button opens the settings: light or dark, which follows Windows until you pick one, and a
-  color theme.
 
-Build it, then open `src-tauri/target/release/agent-map.exe`:
+The settings also have light or dark (which follows Windows until you pick one), color themes, and
+**Start with Windows**.
+
+## Mini view
+
+The button beside the pin makes the window small: the sessions with something going on, their agents
+at work, anything that needs you, and your limits.
+
+![The mini view](docs/mini.png)
+
+## Notifications
+
+Windows notifications when Claude or an agent needs you, when an agent finishes or fails, and when
+Claude is done. Each can be turned off in the settings. They come only while Agent Map is running, also
+when it is minimized.
+
+## Usage history
+
+The chart button shows how much of your usage the agents did: today, 7 or 30 days, for all projects or
+one. Shares are by estimated price; no amounts are shown. Usage is counted from when you first open
+this version, while Agent Map is open, and the usage of a session it had not seen before is only
+partly known.
+
+![Usage history: a bar for each day and a list by agent](docs/history.png)
+
+## Privacy
+
+Agent Map sends nothing over the network. It runs your `claude` command to see and change the
+connection (when you open the settings, or when no session is open), and that command behaves as
+Claude Code does.
+
+**What is saved, in `%USERPROFILE%\.agent-map`:**
+
+- `sessions\<session id>.json`, one for each open session, written by the plugin. It holds:
+  - the first 160 characters of your latest prompt;
+  - agents' names and descriptions, and their task titles;
+  - for calls now running or waiting for approval: the path of a file being read or edited, or the
+    description Claude gave a command or an agent. Not the command itself, nor any file's contents;
+  - up to 1500 characters of what each agent reported back;
+  - the project folder's path, the model, and usage, context and limit numbers.
+- `history.json`: for each day, project name, agent name and numbers, and the ids of recent sessions
+  and agent runs with their last totals (those for 30 days). No prompts, task titles or paths. A project without a folder
+  is recorded under its session's name, which may echo what you first asked.
+
+The app also reads your agent files in `.claude\agents` (yours and the project's) and, for a session
+with no project folder, its name from the transcript in `.claude\projects`. Its own settings, window
+places and the list of agents are kept by WebView2 in `%LOCALAPPDATA%\local.agent-map`.
+
+**When it is removed:** a session's file goes when the session closes; one left behind by a crash is
+removed by the app after a day. History is kept for 366 days.
+
+**To delete it:** settings, **Delete saved data** removes the history and the session files. Open
+sessions write theirs again within seconds. Or delete the `.agent-map` folder yourself.
+
+## Uninstall
+
+Use Windows' **Installed apps**. This disconnects the plugin if Claude Code reads it from the
+installed app, and removes the "Start with Windows" entry. It leaves `%USERPROFILE%\.agent-map`;
+delete that folder to remove your data. The uninstaller's "delete the application data" box removes
+the app's settings.
+
+## Build from source
+
+With Rust installed:
 
     cargo build --release --manifest-path src-tauri/Cargo.toml
 
-A build without `--release` opens a terminal beside the window, for errors.
+Then open `src-tauri\target\release\agent-map.exe`. A build without `--release` opens a terminal beside
+the window, for errors.
 
-Test it:
+For the installer:
 
-    cargo test --manifest-path src-tauri/Cargo.toml
-    node --test ui/model.test.js
-    claude plugin test mod
+    cargo install tauri-cli --version ^2
+    cd src-tauri
+    cargo tauri build
 
-The mod is in `mod`. It is installed for every session of this user, and read from this folder:
+It lands in `src-tauri\target\release\bundle\nsis`.
+
+To have Claude Code read the plugin from your copy of this repository, so that changes to `mod` count
+at the next session:
 
     claude plugin marketplace add <path to this folder>
     claude plugin install session-panel@agent-map --scope user
 
-`claude plugin disable session-panel@agent-map` turns it off. It is one file that shares
-facts and nothing else; what they mean and how they look is up to the app, in `ui`. Neither uses
-any Claude usage.
+## How it works
+
+The plugin (`mod`) writes one file a session to `~/.agent-map/sessions`. The app reads that folder
+twice a second and does all the rest (`ui`, `src-tauri`). The plugin shares facts and nothing else.
+Neither uses any of your Claude usage.
+
+## Tests
+
+    cargo test --manifest-path src-tauri/Cargo.toml
+    node --test ui/*.test.js
+    claude plugin test mod
+
+## License
+
+[MIT](LICENSE)
