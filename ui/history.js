@@ -40,7 +40,9 @@ const whoIs = kind => (kind && !isShown(kind) ? OTHERS : nameOf(kind || '') || '
 /**
  * What a session has used beyond what was last seen of it, and what is seen of it now. Claude Code keeps
  * a resumed session's id and whole total, but starts it anew (`startedAt`), with no agents, and what an
- * agent used from zero. `isPartial` then says that the total holds more than the agents told.
+ * agent used from zero. `isPartial` then says that the total holds more than the agents told. That leaves
+ * unknown only what was used between the last look before such a start and the first look after it: from
+ * then on all of the start's agents are told, and the rest of the growth is Claude's.
  */
 function lookAt(session, before, now, added) {
   const startedAt = session.startedAt ?? 0
@@ -72,7 +74,9 @@ function lookAt(session, before, now, added) {
   // only what goes beyond the most counted so far is new.
   const rest = total - past - Object.values(runs).reduce((sum, [usd]) => sum + usd, 0)
   // Of a partial one never seen, the rest may be from long ago.
-  if (before || !session.isPartial) add(session.isPartial ? UNKNOWN : CLAUDE, rest - was.own)
+  // `before.startedAt` is the newest start seen: another one than that has not been followed.
+  const isUnfollowed = session.isPartial && startedAt !== before?.startedAt
+  if (before || !session.isPartial) add(isUnfollowed ? UNKNOWN : CLAUDE, rest - was.own)
   return { at: now, startedAt: Math.max(startedAt, was.startedAt ?? 0), total, own: Math.max(was.own, rest), past, runs }
 }
 

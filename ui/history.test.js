@@ -51,10 +51,10 @@ test('opening the app again counts nothing twice', () => {
   assert.equal(record(kept, [session(10, [run('a', 4)])], NOW + 1000), kept)
 })
 
-test('hidden agents are one row, an unseen remainder is not known, and no usage is skipped', () => {
+test('hidden agents are one row, and no usage is skipped', () => {
   const hidden = run('h', 2, 10, 'feature-dev:code-architect')
   const partial = (usd, runs) => session(usd, runs, { isPartial: true })
-  assert.deepEqual(today(after(partial(0, []), partial(5, [hidden]))), { 'Not known': [3, 0], 'Other agents': [2, 10] })
+  assert.deepEqual(today(after(partial(0, []), partial(5, [hidden]))), { Claude: [3, 0], 'Other agents': [2, 10] })
   assert.equal(additions({}, 0, [session(undefined, [hidden]), session(5, [], { isPartial: null })], NOW).added.length, 0)
 })
 
@@ -81,14 +81,14 @@ test('a resumed session adds only what is used after it, also with the app opene
   history = record(history, [resumed(0.0208)], NOW)
   assert.deepEqual(today(history), today(first))
   history = record(history, [resumed(0.0228, [run('a', 0.0005, 100)])], NOW)
-  assert.deepEqual(today(history), { a: [0.0037, 100], Claude: [0.0176, 0], 'Not known': [0.0015, 0] })
+  assert.deepEqual(today(history), { a: [0.0037, 100], Claude: [0.0191, 0] })
   history = record(JSON.parse(JSON.stringify(history)), [resumed(0.0228, [run('a', 0.0005, 100)])], NOW + 1000)
-  assert.deepEqual(today(history), { a: [0.0037, 100], Claude: [0.0176, 0], 'Not known': [0.0015, 0] })
+  assert.deepEqual(today(history), { a: [0.0037, 100], Claude: [0.0191, 0] })
 })
 
 test('of a session first seen resumed, only its agents count and the rest of its total is a baseline', () => {
   assert.deepEqual(today(after(resumed(0.0208))), {})
-  assert.deepEqual(today(after(resumed(0.0208), resumed(0.0228, [run('a', 0.0005, 100)]))), { a: [0.0005, 100], 'Not known': [0.0015, 0] })
+  assert.deepEqual(today(after(resumed(0.0208), resumed(0.0228, [run('a', 0.0005, 100)]))), { a: [0.0005, 100], Claude: [0.0015, 0] })
   assert.deepEqual(today(after(resumed(0.0228, [run('a', 0.0005, 100)]))), { a: [0.0005, 100] })
 })
 
@@ -117,4 +117,12 @@ test('an odd entry in a saved history is left out, and the good ones are kept', 
 test('one session that cannot be counted does not stop the others', () => {
   const broken = { ...session(3), sessionId: 'b', runs: null }
   assert.deepEqual(today(record(emptyHistory(NOW), [broken, session(10)], NOW)), { Claude: [10, 0] })
+})
+
+test('after a restart only the growth across it is not known; what follows is Claude\'s', () => {
+  const history = after(session(10), resumed(12), resumed(15), resumed(19, [run('a', 1, 100)]))
+  assert.deepEqual(today(history), { Claude: [16, 0], 'Not known': [2, 0], a: [1, 100] })
+  // And again at the next restart, also one first seen after the app was closed.
+  const again = session(25, [], { startedAt: NOW + 20, isPartial: true })
+  assert.deepEqual(today(record(JSON.parse(JSON.stringify(history)), [again], NOW + 1)), { Claude: [16, 0], 'Not known': [8, 0], a: [1, 100] })
 })
