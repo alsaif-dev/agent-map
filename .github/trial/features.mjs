@@ -35,9 +35,11 @@ expect(!listed(), 'claude lists the plugin no more')
 /** What the system reads at sign-in, or nothing. */
 function entry() {
   if (isWindows) {
-    const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
-    const { status, stdout } = spawnSync('reg', ['query', key, '/v', 'Agent Map'], { encoding: 'utf8', timeout: 30_000 })
-    return status === 0 ? stdout : null
+    // An administrator's, as GitHub's runners are, goes to the machine's list; anyone else's to their own.
+    const found = ['HKLM', 'HKCU']
+      .map(hive => spawnSync('reg', ['query', `${hive}\\Software\\Microsoft\\Windows\\CurrentVersion\\Run`, '/v', 'Agent Map'], { encoding: 'utf8', timeout: 30_000 }))
+      .filter(query => query.status === 0)
+    return found.length ? found.map(query => query.stdout).join('') : null
   }
   const file =
     process.platform === 'darwin'
@@ -67,6 +69,13 @@ const second = open()
 await wait(20_000)
 expect(!first.ended, 'the first app stays open')
 expect(second.ended, 'a second start ends by itself')
+// Its flags are done by the app that is open, not dropped.
+run('--autostart-on')
+await wait(3_000)
+expect(entry()?.includes(started), 'with the app open, --autostart-on still makes the entry')
+run('--autostart-off')
+await wait(3_000)
+expect(entry() === null, 'with the app open, --autostart-off still takes it away')
 for (const app of [first, second]) {
   if (app.ended) continue
   if (isWindows) execFileSync('taskkill', ['/T', '/F', '/PID', String(app.pid)], { timeout: 30_000 })
