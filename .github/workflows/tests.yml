@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: 24
       - run: node scripts/check-versions.mjs
-      - run: node --test "ui/*.test.js"
+      - run: node --test "ui/*.test.js" "scripts/*.test.mjs"
 
   cargo:
     runs-on: windows-latest
