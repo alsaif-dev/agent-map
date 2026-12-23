@@ -1,5 +1,7 @@
 import type { AgentInfo, On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
+// What the app is tested to read (ui/fixture.test.js), so a change here alone fails.
+import fixture from './shared.fixture.mjs'
 
 const START = { cwd: '/', surface: 'desktop', isInteractive: true } as const
 const USER = { plugin: 'user', tier: 'user' } as const
@@ -22,15 +24,29 @@ const agent = (over: Partial<AgentInfo>): AgentInfo => ({
   ...over,
 })
 
-function engine(on: On, list: () => AgentInfo[], id = () => 's-1', usd = () => 2) {
+function engine(
+  on: On,
+  list: () => AgentInfo[],
+  id = () => 's-1',
+  usd = () => 2,
+  env: Record<string, string> = { USERPROFILE: 'C:/home' },
+) {
   const files = new Map<string, string>()
+  /** The engine's calls that fail now, by name. */
+  const broken = new Set<string>()
+  const removed: string[] = []
+  const unless = <T>(name: string, value: T) => {
+    // As Claude Code's own errors may, it names a file.
+    if (broken.has(name)) throw new Error(`${name} failed reading C:/home/secret`)
+    return value
+  }
   /** What the context is read from, and how often it was broken down. */
-  const window = { tokens: 50_000, model: 'claude-opus-5-6', asked: [] as unknown[], isBroken: false }
+  const window = { tokens: 50_000, model: 'claude-opus-5-6', asked: [] as unknown[], isBroken: false, limits: [] as object[] }
   const clock = mock.clock(on)
-  mock.env(on, { USERPROFILE: 'C:/home' })
+  mock.env(on, env)
   on('session.id', () => ({ value: id() }))
-  on('session.root', () => ({ value: 'C:/work/shop' }))
-  on('session.model', () => ({ value: window.model }))
+  on('session.root', () => unless('session.root', { value: 'C:/work/shop' }))
+  on('session.model', () => unless('session.model', { value: window.model }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   on('fs.write', (_, e) => {
@@ -38,17 +54,19 @@ function engine(on: On, list: () => AgentInfo[], id = () => 's-1', usd = () => 2
     return { value: undefined }
   })
   on('fs.remove', (_, e) => {
+    removed.push(e.path)
     files.delete(e.path.replace(/\\/g, '/'))
     return { value: undefined }
   })
-  on('agent.list', () => ({ value: list() }))
+  on('agent.list', () => unless('agent.list', { value: list() }))
   on('agent.offer', () => ({ isOffered: true }))
   on('agent.report', (_, e) => ({ text: e.text.replace('hunter2', '***') }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('session.usage', (_, e) => {
+    unless('session.usage', 0)
     const context = { window: 200_000, tokens: window.tokens, percent: 25 }
-    const value = { startedAt: 0, context, rateLimits: [], cost: { usd: usd() } }
+    const value = { startedAt: 0, context, rateLimits: window.limits, cost: { usd: usd() } }
     if (!e.breakdown) return { value }
     window.asked.push(e.breakdown)
     if (window.isBroken) throw new Error('no breakdown')
@@ -84,7 +102,7 @@ function engine(on: On, list: () => AgentInfo[], id = () => 's-1', usd = () => 2
   }
   /** What the app would read now. */
   const shared = () => JSON.parse([...files.values()][0] ?? '{}')
-  return { clock, files, shared, held, window }
+  return { clock, files, shared, held, window, broken, removed }
 }
 
 test('an agent goes from working to finished, and stays once it leaves the list', async ($, on) => {
@@ -365,6 +383,7 @@ test('a breakdown that fails leaves the rest shared, and /clear drops the old on
   expect(shared().sessionId).toBe('s-2')
   expect(shared().usage.context.tokens).toBe(50_000)
   expect(shared().usage.breakdown).toBe(undefined)
+  expect(shared().failed).toBe('session.usage.breakdown')
   // Not asked again each second.
   const asked = window.asked.length
   await clock.advance(5_000)
@@ -396,4 +415,83 @@ test("an agent's last numbers are kept though it leaves the list before the next
   expect(shared().agents.a1.tokens).toBe(52_000)
   expect(shared().agents.a1.used.usd).toBe(0.5)
   expect(shared().agents.a1.status).toBe('completed')
+})
+
+for (const home of [undefined, '', '/home/me', '/mnt/c/Users/me', 'me', '\\me', 'C:me']) {
+  test(`writes and removes nothing where USERPROFILE is ${JSON.stringify(home)}`, async ($, on) => {
+    const env: Record<string, string> = home === undefined ? {} : { USERPROFILE: home }
+    const { clock, files, removed } = engine(on, () => [agent({})], undefined, undefined, env)
+    await $.session.start(START)
+    await $.prompt.submit({ text: 'private', wait: true, origin: { kind: 'sdk' } })
+    await clock.advance(10_000)
+    await $.session.end({ reason: 'other', sessionId: 's-1', resume: { id: 's-1' } })
+    expect(files.size).toBe(0)
+    expect(removed).toEqual([])
+  })
+}
+
+test('writes under an absolute Windows path, on a drive or a share', async ($, on) => {
+  const { clock, files } = engine(on, () => [], undefined, undefined, { USERPROFILE: '\\\\server\\users\\me' })
+  await $.session.start(START)
+  await clock.advance(1_000)
+  expect(files.size).toBe(1)
+})
+
+test('a failing call leaves out only what it tells, and is named without its words', async ($, on) => {
+  const { clock, shared, broken } = engine(on, () => [agent({})])
+  broken.add('agent.list').add('session.usage').add('session.model').add('session.root')
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await clock.advance(1_000)
+  expect(shared().sessionId).toBe('s-1')
+  expect(shared().version).toBe('2.5.0')
+  expect(shared().isBusy).toBe(true)
+  expect(shared().failed).toBe('agent.list, session.usage, session.model, session.root')
+  expect(shared().updatedAt).toBe(1_000)
+  for (const key of ['agents', 'usage', 'model', 'cwd']) expect(key in shared()).toBe(false)
+  // Unknown, not 'no'.
+  expect(shared().isPartial).toBe(null)
+
+  broken.clear()
+  await clock.advance(1_000)
+  expect('failed' in shared()).toBe(false)
+  expect(shared().agents.a1.status).toBe('running')
+  expect(shared().cwd).toBe('C:/work/shop')
+  expect(shared().usage.usd).toBe(2)
+  expect(shared().isPartial).toBe(true)
+
+  // What was told before stays, and an agent not listed this time has not ended.
+  broken.add('agent.list').add('session.root')
+  await clock.advance(1_000)
+  expect(shared().failed).toBe('agent.list, session.root')
+  expect(shared().cwd).toBe('C:/work/shop')
+  expect('agents' in shared()).toBe(false)
+  broken.clear()
+  await clock.advance(1_000)
+  expect(shared().agents.a1.status).toBe('running')
+})
+
+test('the file is as the app reads it', async ($, on) => {
+  const usage = [{ model: 'x', input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100, cache_creation_input_tokens: 20 }]
+  const list = [agent({ effort: 'high', usage, cost: { usd: 0.5 }, parentId: 'a0' })]
+  const { clock, shared, held, window, broken } = engine(on, () => list)
+  window.limits = [{ kind: 'five_hour', percentUsed: 40, resetsAt: '2030-01-01T00:00:00Z' }]
+  await $.session.start(START)
+  await clock.advance(1_000)
+  await $.prompt.submit({ text: 'Find the login bug', wait: true, origin: { kind: 'sdk' } })
+  await $.agent.offer({ agent: 'Explore', description: 'Searches', source: 'built-in', provider: USER })
+  await $.agent.report({ agentId: 'a1', subagentType: 'Explore', provider: USER, status: 'completed', text: 'Found it' })
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await $.session.state({ status: 'busy' })
+  await step($)
+  const running = caller($)({ tool: 'Bash', command: 'x', description: 'wait for it', agentId: 'a1' })
+  await $.classic.PermissionRequest({ tool_name: 'Read', tool_input: { file_path: 'src/app.ts' }, agent_id: 'a1' })
+  broken.add('session.root')
+  await clock.advance(1_000)
+  const file = shared()
+  // The only part that is new on each run.
+  file.calls.a1[0].id = 'toolu_1'
+  expect(file).toEqual(fixture)
+  held.forEach(done => done())
+  await running
 })
