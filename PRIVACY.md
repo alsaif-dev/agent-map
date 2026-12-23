@@ -16,7 +16,8 @@ when no session is open), and that command behaves as Claude Code does.
   - for calls now running or waiting for approval: the path of a file being read or edited, or the
     description Claude gave a command or an agent. Not the command itself, nor any file's contents;
   - up to 1500 characters of what each agent reported back;
-  - the project folder's path, the model, and usage, context and limit numbers.
+  - the project folder's path, the model, and usage, context and limit numbers;
+  - the plugin's version and, where Claude Code did not answer it, the names of those calls.
 - `history.json`: for each day, project name, agent name and numbers, and the ids of recent sessions
   and agent runs with their last totals (those for 30 days). No prompts, task titles or paths. A project without a folder
   is recorded under its session's name, which may echo what you first asked.
