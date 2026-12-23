@@ -2,7 +2,7 @@
 //! commands. Nothing is changed but when asked to.
 
 use std::{
-    env,
+    env, fs,
     io::{self, Read},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -14,6 +14,8 @@ use std::{
 use serde::Serialize;
 use serde_json::Value;
 use tauri::Manager;
+
+use crate::home;
 
 const PLUGIN: &str = "session-panel@agent-map";
 const MARKETPLACE: &str = "agent-map";
@@ -78,6 +80,10 @@ fn plain(path: &str) -> String {
 }
 
 fn is_same_folder(one: &str, other: &str) -> bool {
+    if !cfg!(windows) {
+        let real = |path: &str| fs::canonicalize(path).unwrap_or_else(|_| path.into());
+        return real(one) == real(other);
+    }
     let told = |path: &str| {
         // As it is on the disk, where it is there, so that a short name is no other folder.
         let path = std::fs::canonicalize(path)
@@ -134,6 +140,7 @@ fn status_of(found: &Found, own: &str) -> Status {
 }
 
 /// `claude` as PATH has it, else where its installers put it.
+#[cfg(windows)]
 fn find_in(path: &[PathBuf], home: Option<PathBuf>, roaming: Option<PathBuf>) -> Option<PathBuf> {
     let on_path = path
         .iter()
@@ -144,6 +151,7 @@ fn find_in(path: &[PathBuf], home: Option<PathBuf>, roaming: Option<PathBuf>) ->
         .find(|file| file.is_absolute() && file.is_file())
 }
 
+#[cfg(windows)]
 fn find() -> Option<PathBuf> {
     let path: Vec<_> = env::var_os("PATH")
         .map(|path| env::split_paths(&path).collect())
@@ -153,6 +161,120 @@ fn find() -> Option<PathBuf> {
         env::var_os("USERPROFILE").map(PathBuf::from),
         env::var_os("APPDATA").map(PathBuf::from),
     )
+}
+
+/// Where installers put `claude` on macOS and Linux, after PATH: an app started from the desktop has not
+/// the shell's PATH. `system` are the folders that are no person's own.
+#[cfg(any(not(windows), test))]
+fn find_unix_in(path: &[PathBuf], home: Option<&Path>, system: &[&str]) -> Option<PathBuf> {
+    let own = home.into_iter().flat_map(|home| {
+        let mut folders: Vec<PathBuf> = [
+            ".local/bin",
+            ".claude/local",
+            ".npm-global/bin",
+            ".volta/bin",
+            ".bun/bin",
+        ]
+        .iter()
+        .map(|folder| home.join(folder))
+        .collect();
+        // npm's own folder where nvm keeps Node: a version each, the newest first.
+        let versions = fs::read_dir(home.join(".nvm/versions/node"));
+        let mut versions: Vec<PathBuf> = versions
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path().join("bin"))
+            .collect();
+        versions.sort_by_key(|folder| std::cmp::Reverse(number_of(folder)));
+        folders.extend(versions);
+        folders
+    });
+    path.iter()
+        .cloned()
+        .chain(own)
+        .chain(system.iter().map(PathBuf::from))
+        .map(|folder| folder.join("claude"))
+        .find(|file| file.is_absolute() && is_program(file))
+}
+
+/// The version in `.../v22.3.0/bin`, to put them in order.
+#[cfg(any(not(windows), test))]
+fn number_of(bin: &Path) -> Vec<u32> {
+    let name = bin.parent().and_then(Path::file_name);
+    let name = name
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    name.trim_start_matches('v')
+        .split('.')
+        .map(|part| part.parse().unwrap_or(0))
+        .collect()
+}
+
+#[cfg(any(not(windows), test))]
+fn is_program(file: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(file).is_ok_and(|one| one.is_file() && one.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    file.is_file()
+}
+
+#[cfg(not(windows))]
+const SYSTEM: [&str; 4] = [
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/usr/bin",
+    "/home/linuxbrew/.linuxbrew/bin",
+];
+
+#[cfg(not(windows))]
+fn find() -> Option<PathBuf> {
+    let path: Vec<_> = env::var_os("PATH")
+        .map(|path| env::split_paths(&path).collect())
+        .unwrap_or_default();
+    find_unix_in(&path, home::folder().as_deref(), &SYSTEM)
+}
+
+/// What `claude` runs with on macOS and Linux. Installed by npm it is a script that looks for `node` on
+/// PATH, which is beside it or where `claude` itself may be. An AppImage's own libraries are no other
+/// program's.
+#[cfg(not(windows))]
+fn surround(command: &mut Command, claude: &Path) {
+    let bundle = env::var_os("APPIMAGE")
+        .and(env::var_os("APPDIR"))
+        .map(PathBuf::from);
+    let outside = |name: &str| -> Vec<PathBuf> {
+        env::var_os(name)
+            .map(|all| env::split_paths(&all).collect::<Vec<_>>())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|folder| {
+                !bundle
+                    .as_ref()
+                    .is_some_and(|bundle| folder.starts_with(bundle))
+            })
+            .collect()
+    };
+    let path = claude
+        .parent()
+        .map(Path::to_path_buf)
+        .into_iter()
+        .chain(outside("PATH"))
+        .chain(SYSTEM.iter().map(PathBuf::from));
+    if let Ok(path) = env::join_paths(path) {
+        command.env("PATH", path);
+    }
+    if bundle.is_some() {
+        match env::join_paths(outside("LD_LIBRARY_PATH")) {
+            Ok(folders) if !folders.is_empty() => command.env("LD_LIBRARY_PATH", folders),
+            _ => command.env_remove("LD_LIBRARY_PATH"),
+        };
+    }
+    // A group of its own, to end it with all it started.
+    std::os::unix::process::CommandExt::process_group(command, 0);
 }
 
 /// Reads to the end on a thread of its own, so that a program that writes much does not stand still.
@@ -169,6 +291,16 @@ fn read(mut from: impl Read + Send + 'static) -> mpsc::Receiver<String> {
 /// Ends it and all it started: claude.cmd is cmd.exe, and ending that alone leaves node to finish its
 /// work, also after what it did was taken back.
 fn end(child: &mut Child) {
+    #[cfg(not(windows))]
+    {
+        // The whole group (`surround`).
+        let _ = Command::new("/bin/kill")
+            .args(["-s", "KILL", "--", &format!("-{}", child.id())])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -198,9 +330,11 @@ fn run(claude: &Path, args: &[&str], limit: Duration) -> Result<String, String> 
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // Not in a project, whose own settings would then count.
-    if let Some(home) = env::var_os("USERPROFILE").filter(|home| Path::new(home).is_dir()) {
+    if let Some(home) = home::folder().filter(|home| home.is_dir()) {
         command.current_dir(home);
     }
+    #[cfg(not(windows))]
+    surround(&mut command, claude);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -308,13 +442,50 @@ fn disconnect(claude: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The mod as this app carries it, among its resources.
+/// The folder the mod is connected from. On Windows it is the app's own files. Elsewhere those do not
+/// stay put (an AppImage is mounted at another path each start, and macOS may run a downloaded app from
+/// one), so it is a copy in the app's folder.
 fn own_folder(resources: &Path) -> String {
-    plain(&resources.join("claude").to_string_lossy())
+    let own = match home::folder().filter(|_| !cfg!(windows)) {
+        Some(home) => home.join(".agent-map/claude"),
+        None => resources.join("claude"),
+    };
+    plain(&own.to_string_lossy())
 }
 
-/// For `--disconnect`, run by the uninstaller: only what points at this app's own copy, which is about
-/// to go. On Windows the resources are beside the exe.
+/// Writes what differs, each file whole, and takes nothing away.
+fn copy(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let (at, into) = (entry.path(), to.join(entry.file_name()));
+        if at.is_dir() {
+            copy(&at, &into)?;
+            continue;
+        }
+        let bytes = fs::read(&at)?;
+        if fs::read(&into).ok().as_ref() != Some(&bytes) {
+            let beside = into.with_extension("new");
+            fs::write(&beside, bytes)?;
+            fs::rename(&beside, &into)?;
+        }
+    }
+    Ok(())
+}
+
+/// Brings the copy `own_folder` names up to this version; on Windows there is none.
+pub fn keep_copy(app: &tauri::AppHandle) -> Result<(), String> {
+    if cfg!(windows) {
+        return Ok(());
+    }
+    let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let own = own_folder(&resources);
+    copy(&resources.join("claude"), Path::new(&own))
+        .map_err(|e| format!("could not copy the plugin to {own}: {e}"))
+}
+
+/// For `--disconnect`, run by the Windows uninstaller: only what points at this app's own copy, which is
+/// about to go. On Windows the resources are beside the exe.
 pub fn disconnect_own() -> Result<(), String> {
     let exe = env::current_exe().map_err(|e| e.to_string())?;
     let own = own_folder(exe.parent().ok_or("the app is in no folder")?);
@@ -349,8 +520,7 @@ pub async fn claude_status(app: tauri::AppHandle) -> Result<Status, Unchecked> {
         .map(|resources| own_folder(&resources))
         .unwrap_or_default();
     off_the_window(app, |claude, own| {
-        let written = env::var_os("USERPROFILE")
-            .is_some_and(|home| Path::new(&home).join(".agent-map/sessions").is_dir());
+        let written = home::folder().is_some_and(|home| home.join(".agent-map/sessions").is_dir());
         let Some(claude) = claude else {
             return Ok(Status {
                 state: State::NotFound,
@@ -372,6 +542,7 @@ pub async fn claude_status(app: tauri::AppHandle) -> Result<Status, Unchecked> {
 
 #[tauri::command]
 pub async fn claude_connect(app: tauri::AppHandle) -> Result<(), String> {
+    keep_copy(&app)?;
     off_the_window(app, |claude, own| {
         connect(&claude.ok_or("Claude Code was not found")?, &own)
     })
@@ -450,6 +621,83 @@ mod tests {
         assert_eq!(plain(r"C:\a"), r"C:\a");
     }
 
+    fn program(file: &Path, text: &str) {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    #[test]
+    fn finds_claude_where_macos_and_linux_installers_put_it() {
+        let base = env::temp_dir().join(format!("agent-map-test-unix ü {}", std::process::id()));
+        let (on, home, system) = (base.join("on path"), base.join("home"), base.join("system"));
+        let places = [
+            on.join("claude"),
+            home.join(".local/bin/claude"),
+            home.join(".claude/local/claude"),
+            home.join(".npm-global/bin/claude"),
+            home.join(".nvm/versions/node/v22.3.0/bin/claude"),
+            home.join(".nvm/versions/node/v9.1.0/bin/claude"),
+            system.join("claude"),
+        ];
+        for file in &places {
+            program(file, "");
+        }
+        let system = system.to_string_lossy().into_owned();
+        let find = || find_unix_in(std::slice::from_ref(&on), Some(&home), &[&system]);
+        for file in &places {
+            assert_eq!(find().as_ref(), Some(file));
+            fs::remove_file(file).unwrap();
+        }
+        assert_eq!(find(), None);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn the_copy_of_the_mod_follows_the_apps() {
+        let base = env::temp_dir().join(format!("agent-map-test-copy-{}", std::process::id()));
+        let (from, to) = (
+            base.join("resources/claude"),
+            base.join("home/.agent-map/claude"),
+        );
+        program(&from.join("mod/hooks/register.ts"), "one");
+        copy(&from, &to).unwrap();
+        program(&from.join("mod/hooks/register.ts"), "two");
+        copy(&from, &to).unwrap();
+        let copied = fs::read_to_string(to.join("mod/hooks/register.ts")).unwrap();
+        assert_eq!(copied, "two");
+        assert_eq!(fs::read_dir(to.join("mod/hooks")).unwrap().count(), 1);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_error_has_the_commands_own_words_and_one_that_takes_too_long_is_ended_with_all() {
+        let sh = Path::new("/bin/sh");
+        let failed = run(sh, &["-c", "echo no such thing 1>&2; exit 1"], LOOK);
+        assert_eq!(failed.unwrap_err(), "no such thing");
+        let folder = env::temp_dir().join(format!("agent-map-test-tree-{}", std::process::id()));
+        program(
+            &folder.join("outer"),
+            "#!/bin/sh\n/bin/sh \"$(dirname \"$0\")/inner\"\n",
+        );
+        program(
+            &folder.join("inner"),
+            "sleep 3\necho late > \"$(dirname \"$0\")/late.txt\"\n",
+        );
+        let slow = run(&folder.join("outer"), &[], Duration::from_millis(700));
+        assert!(slow.unwrap_err().ends_with("took too long"));
+        thread::sleep(Duration::from_secs(4));
+        let is_late = folder.join("late.txt").exists();
+        fs::remove_dir_all(folder).unwrap();
+        assert!(!is_late, "what it started went on");
+    }
+
+    #[cfg(windows)]
     #[test]
     fn finds_claude_on_the_path_first_then_where_installers_put_it() {
         let base = env::temp_dir().join(format!("agent-map-test-claude ü {}", std::process::id()));

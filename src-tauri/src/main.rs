@@ -2,11 +2,12 @@
 
 mod claude;
 mod history;
+mod home;
 mod mini;
 mod sessions;
 mod update;
 
-use std::{path::PathBuf, sync::Mutex, time::Duration};
+use std::{sync::Mutex, time::Duration};
 
 use sessions::{Reader, View};
 use tauri::Manager;
@@ -67,7 +68,7 @@ fn ticks(app: tauri::AppHandle, channel: tauri::ipc::Channel<bool>) {
     });
 }
 
-/// Whether Windows starts it at sign-in.
+/// Whether the system starts it at sign-in.
 #[tauri::command]
 fn autostart(app: tauri::AppHandle) -> Result<bool, String> {
     app.autolaunch().is_enabled().map_err(|e| e.to_string())
@@ -75,6 +76,9 @@ fn autostart(app: tauri::AppHandle) -> Result<bool, String> {
 
 #[tauri::command]
 fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    if on && is_moved_aside() {
+        return Err("Move Agent Map to your Applications folder first, then open it again.".into());
+    }
     let launch = app.autolaunch();
     if on {
         launch.enable()
@@ -90,12 +94,20 @@ fn write_history(app: &tauri::AppHandle, write: fn(&history::Store) -> std::io::
     }
 }
 
-/// Where it starts with Windows already, what Windows starts is this exe, also after it was moved.
+/// macOS runs a downloaded app that has not been moved from a path that is another one each time, which
+/// is nothing to start at sign-in.
+fn is_moved_aside() -> bool {
+    cfg!(target_os = "macos")
+        && std::env::current_exe()
+            .is_ok_and(|exe| exe.to_string_lossy().contains("/AppTranslocation/"))
+}
+
+/// Where it starts at sign-in already, what is started is this program, also after it was moved.
 fn keep_autostart(app: &tauri::AppHandle) {
     let launch = app.autolaunch();
-    if launch.is_enabled().unwrap_or(false) {
+    if !is_moved_aside() && launch.is_enabled().unwrap_or(false) {
         if let Err(error) = launch.enable() {
-            eprintln!("could not update the start with Windows setting: {error}");
+            eprintln!("could not update the start at sign-in setting: {error}");
         }
     }
 }
@@ -123,10 +135,7 @@ fn main() {
             }
         });
     }
-    let home = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .expect("no home folder is set");
-    let home = PathBuf::from(home);
+    let home = home::folder().expect("no home folder is set");
     let reader = Reader::new(
         home.join(".agent-map/sessions"),
         home.join(".claude/agents"),
@@ -147,6 +156,10 @@ fn main() {
         .manage(update::Updates::default())
         .setup(|app| {
             keep_autostart(app.handle());
+            // So that an update reaches the copy of the mod that is connected.
+            if let Err(error) = claude::keep_copy(app.handle()) {
+                eprintln!("could not copy the plugin: {error}");
+            }
             // A thread of its own, so that a disk that hangs holds up nothing else.
             let app = app.handle().clone();
             std::thread::spawn(move || loop {
