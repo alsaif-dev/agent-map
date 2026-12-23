@@ -1,9 +1,10 @@
 # Privacy
 
 Agent Map goes to the network only when you click **Check for updates** in the settings, and
-**Update and restart** after it. Both ask GitHub for a file of this project's latest release. The
-request carries what any web request does (your IP address) and the name and version of the updater
-library; nothing about you, your sessions or your usage. On Windows a proxy set there is used.
+**Update and restart** after it, or when you start it with `--update`, which does both. Each asks
+GitHub for a file of this project's latest release. The request carries what any web request does
+(your IP address) and the name and version of the updater library; nothing about you, your sessions
+or your usage. On Windows a proxy set there is used.
 
 It also runs your `claude` command to see and change the connection (when you open the settings, or
 when no session is open), and that command behaves as Claude Code does.
@@ -37,7 +38,9 @@ removed by the app after a day. History is kept for 366 days. A history file tha
 set aside as `history.damaged*.json`, and stays until you delete it.
 
 **To delete it:** settings, **Delete saved data** removes the history and the session files. Open
-sessions write theirs again within seconds. Or delete the `.agent-map` folder yourself.
+sessions write theirs again within seconds. Or delete the `.agent-map` folder yourself. On macOS and
+Linux that also takes the plugin Claude Code is connected to: press **Disconnect** in the settings
+first, or open Agent Map again afterwards, which puts it back.
 
 ## Notifications
 
