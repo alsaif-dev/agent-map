@@ -1,0 +1,40 @@
+# Whether the app builds, passes its tests and opens on a Mac and on Linux. Runs on this branch only.
+name: Mac and Linux trial
+on:
+  push:
+    branches: [mac-linux]
+permissions:
+  contents: read
+jobs:
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb imagemagick
+      - name: Page tests
+        if: ${{ !cancelled() }}
+        run: node --test ui/*.test.js
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: cargo build --release --manifest-path src-tauri/Cargo.toml
+      - name: Open it with made-up sessions
+        if: ${{ !cancelled() }}
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1280x900x24" ' || '' }}node .github/trial/open.mjs
+      - name: Rust tests
+        if: ${{ !cancelled() }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-${{ runner.os }}
+          path: pictures
