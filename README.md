@@ -79,7 +79,7 @@ They are in the settings, beside the default look. Light or dark follows your sy
 ## How it works
 
 <p align="center">
-  <img src="docs/how.png" width="880" alt="Claude Code works as usual. The plugin writes down the facts, in a file on your PC for each session. Agent Map reads it and draws the map.">
+  <img src="docs/how.png" width="880" alt="Claude Code works as usual. The plugin writes down the facts, in a file on your computer for each session. Agent Map reads it and draws the map.">
 </p>
 
 A small plugin inside Claude Code writes one file for each open session. The app reads those files twice a second and does all the rest. The plugin shares facts and nothing else.

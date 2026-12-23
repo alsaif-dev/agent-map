@@ -8,7 +8,7 @@ library; nothing about you, your sessions or your usage. On Windows a proxy set 
 It also runs your `claude` command to see and change the connection (when you open the settings, or
 when no session is open), and that command behaves as Claude Code does.
 
-To find your home folder, the plugin reads the environment variables `USERPROFILE`, `HOME` and `OS`.
+To find your home folder, the plugin reads the environment variables `USERPROFILE`, `HOME`, `OS` and `SystemRoot`.
 
 **What is saved, in `.agent-map` in your home folder (`%USERPROFILE%\.agent-map` on Windows):**
 

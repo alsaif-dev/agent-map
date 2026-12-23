@@ -18,7 +18,8 @@ For the installer:
     cargo tauri build
 
 It lands in `src-tauri/target/release/bundle`: `nsis` on Windows, `macos` and `dmg` on macOS, `appimage`
-on Linux (`tauri.macos.conf.json` and `tauri.linux.conf.json`). A build runs only on its own system.
+on Linux (`tauri.macos.conf.json` and `tauri.linux.conf.json`). A build runs only on its own system; a Mac
+builds for both kinds of Mac, the other one with `--target`.
 
 The program takes what the settings' buttons do as flags, for scripts and tests: `--connect`,
 `--disconnect`, `--autostart-on`, `--autostart-off` and `--update`. One at a time: with more, nothing is
@@ -63,8 +64,8 @@ so it has to be replaced by hand once.
    It waits for GitHub's build of exactly that commit and downloads it, checks that the version numbers
    agree and runs all the tests, builds Windows x64 without the key, then signs every system's update file
    and writes one `latest.json`. It stops, saying why, where the commit is not the tip of `origin/main`, the
-   version is not newer than the latest published release, any system is missing or its file is not the one GitHub built, or the folder changes
-   while it builds. It needs `node`, `claude`, a signed-in `gh` (GitHub CLI) and no uncommitted changes.
+   version is not newer than the latest published release, any system is missing or its file is not the one
+   GitHub built, or the folder changes while it builds. It needs `node`, `claude`, a signed-in `gh` (GitHub CLI) and no uncommitted changes.
 
    Never type the password as part of a command: PowerShell saves commands to a history file, as plain
    text.
@@ -80,5 +81,6 @@ A normal `cargo tauri build` needs no key. The macOS app is signed ad hoc and no
     node --test ui/*.test.js scripts/*.test.mjs
     claude plugin test mod
 
-GitHub runs them all on Windows on every push to `main` and on pull requests, and the Rust tests on each
-other system when it builds its bundle.
+GitHub runs them all on Windows on every push to `main` and on pull requests. The **Bundles** workflow
+also runs the Rust tests where it builds Windows on ARM, the Intel Mac and Linux (not for Apple silicon,
+whose app it builds on an Intel Mac).
