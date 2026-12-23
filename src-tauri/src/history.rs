@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 
-use crate::sessions;
+use crate::{home, sessions};
 
 const FILE: &str = "history.json";
 const TEMPORARY: &str = "history.json.tmp";
@@ -85,6 +85,22 @@ fn is_own_folder(path: &Path) -> io::Result<Option<bool>> {
     }
 }
 
+/// An empty file that only its owner can read, also where one was left by an earlier write.
+fn create_private(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let file = options.mode(0o600).open(path)?;
+        // The mode above is for a new file only.
+        let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
+        Ok(file)
+    }
+    #[cfg(not(unix))]
+    options.open(path)
+}
+
 fn is_whole(text: &str) -> bool {
     serde_json::from_str::<Value>(text)
         .is_ok_and(|value| value["days"].is_object() && value["seen"].is_object())
@@ -92,6 +108,15 @@ fn is_whole(text: &str) -> bool {
 
 impl Store {
     pub fn new(folder: PathBuf) -> Self {
+        // One from an earlier build may be open to others. A link to one stays as it is.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let path = folder.join(FILE);
+            if fs::symlink_metadata(&path).is_ok_and(|found| found.is_file()) {
+                let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+            }
+        }
         Store {
             folder,
             pending: Mutex::new(None),
@@ -157,9 +182,12 @@ impl Store {
 
     /// Writes beside it and then renames, so that it is never found half written.
     fn replace(&self, text: &str) -> io::Result<()> {
-        fs::create_dir_all(&self.folder)?;
+        // A disk that keeps no modes is no reason to lose the history.
+        if home::keep_private(&self.folder).is_err() {
+            fs::create_dir_all(&self.folder)?;
+        }
         let temporary = self.folder.join(TEMPORARY);
-        let mut file = fs::File::create(&temporary)?;
+        let mut file = create_private(&temporary)?;
         file.write_all(text.as_bytes())?;
         // On the disk before it takes the old one's place.
         file.sync_all()?;
@@ -283,6 +311,37 @@ mod tests {
         store.flush().unwrap();
         assert_eq!(store.load().unwrap().as_deref(), Some(next));
         assert!(!folder.join(TEMPORARY).exists());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// It names projects, and not every home folder is closed to the computer's other accounts.
+    #[cfg(unix)]
+    #[test]
+    fn is_for_its_owner_alone_also_where_it_was_not() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let open = |path: &Path, mode| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let folder = folder("private");
+        for name in [FILE, TEMPORARY] {
+            fs::write(folder.join(name), "old").unwrap();
+            open(&folder.join(name), 0o644);
+        }
+        open(&folder, 0o755);
+        let store = Store::new(folder.clone());
+        // From the start, not from the next write.
+        assert_eq!(mode(&folder.join(FILE)), 0o600);
+        store.keep(WHOLE.into());
+        store.flush().unwrap();
+        assert_eq!(mode(&folder.join(FILE)), 0o600);
+        assert_eq!(mode(&folder), 0o700);
+        // And where there was no folder yet.
+        fs::remove_dir_all(&folder).unwrap();
+        store.keep(WHOLE.into());
+        store.flush().unwrap();
+        assert_eq!(mode(&folder.join(FILE)), 0o600);
+        assert_eq!(mode(&folder), 0o700);
         fs::remove_dir_all(folder).unwrap();
     }
 

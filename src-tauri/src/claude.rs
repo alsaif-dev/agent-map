@@ -485,6 +485,12 @@ fn copy_from(resources: &Path) -> Result<(), String> {
         return Ok(());
     }
     let own = own_folder(resources);
+    // The copy makes the folder it is in, and may be the first to. With no home there is none to close.
+    if let Some(folder) = home::folder().map(|home| home.join(".agent-map")) {
+        if let Err(error) = home::keep_private(&folder) {
+            eprintln!("could not close {} to other accounts: {error}", folder.display());
+        }
+    }
     copy(&resources.join("claude"), Path::new(&own))
         .map_err(|e| format!("could not copy the plugin to {own}: {e}"))
 }
