@@ -174,23 +174,15 @@ so it has to be replaced by hand once.
 
 1. Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and commit both with
    `Cargo.lock`.
-2. In PowerShell, in `src-tauri`, run this line alone and type the key's password when asked. Never type
-   the password as part of a command: PowerShell saves commands to a history file, as plain text.
+2. Build it. The script asks for the key's password; `-Key <path>` says where the key is, if not in
+   `%USERPROFILE%\.tauri\agent-map.key`.
 
    ```
-   $secure = Read-Host 'Password of the signing key' -AsSecureString
+   powershell -ExecutionPolicy Bypass -File scripts\release.ps1
    ```
 
-   Then build, and clear the variables:
-
-   ```
-   $env:TAURI_SIGNING_PRIVATE_KEY = '<path>\agent-map.key'
-   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = (New-Object System.Net.NetworkCredential('', $secure)).Password
-   cargo tauri build --config tauri.release.conf.json
-   node ..\scripts\latest-json.mjs
-   Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY, Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-   Remove-Variable secure
-   ```
+   Never type the password as part of a command: PowerShell saves commands to a history file, as plain
+   text.
 
 3. On GitHub, publish a release tagged `v<version>` with the installer and `latest.json` from
    `src-tauri\target\release\bundle\nsis`. Do not mark it a pre-release: the app asks for the latest.
