@@ -11,5 +11,9 @@ test('the words fit the system the page runs on', () => {
   }
   for (const [system, agent] of Object.entries(agents)) assert.equal(systemOf(agent), system)
   assert.equal(wordsFor('windows').autostart, 'Start with Windows')
-  for (const system of ['mac', 'linux']) assert.doesNotMatch(wordsFor(system).autostart, /Windows/)
+  assert.equal(wordsFor('windows').removal, '')
+  for (const system of ['mac', 'linux']) {
+    assert.doesNotMatch(wordsFor(system).autostart, /Windows/)
+    assert.match(wordsFor(system).removal, /Disconnect/)
+  }
 })

@@ -49,12 +49,12 @@ function said() {
   // A marketplace can be left where removing it failed, and Disconnect is how to try that again.
   if (state === 'notConnected') return { words: done || 'Not connected.', buttons: status.isListed ? [connect, disconnect] : [connect] }
   if (state === 'turnedOff') return { words: `Turned off${elsewhere || '.'}`, buttons: [connect, disconnect] }
-  return { words: done || `Connected${elsewhere || '.'}`, buttons: elsewhere ? [useOurs, disconnect] : [disconnect] }
+  return { words: done || `Connected${elsewhere || '.'}`, buttons: elsewhere ? [useOurs, disconnect] : [disconnect], note: system.removal }
 }
 
 /** Built anew only when it changes, so that focus and a selection survive. */
 function drawInto(root, parts) {
-  const key = JSON.stringify([parts.words, parts.reason, parts.buttons.map(([name]) => name), parts.own, error])
+  const key = JSON.stringify([parts.words, parts.reason, parts.buttons.map(([name]) => name), parts.own, parts.note, error])
   if (root.dataset.key === key) return
   root.dataset.key = key
   const hadFocus = root.contains(document.activeElement)
@@ -75,6 +75,7 @@ function drawInto(root, parts) {
     button.onclick = act
     nodes.push(button)
   }
+  if (parts.note) nodes.push(el('p', parts.note))
   if (parts.reason && byHand.length) nodes.push(el('p', 'Or connect by hand, with these two commands in a terminal:'), ...byHand)
   if (error) {
     const alert = el('p', error, 'error')
@@ -104,6 +105,7 @@ export function drawConnect(alone = isAlone) {
   drawInto(offer, {
     ...parts,
     words: isSaid ? '' : parts.words,
+    note: '',
     buttons: parts.buttons.filter(([name]) => name !== 'Disconnect'),
   })
 }
