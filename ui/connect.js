@@ -5,6 +5,10 @@ const { invoke } = window.__TAURI__.core
 
 /** What Rust last told, none before the first look. */
 let status
+/** Why there is none and where this app's copy is, where the looks have failed. */
+let unchecked
+/** A session has been read since the app started. */
+let hasHeard = false
 /** What is being done, said while it is. */
 let busy = ''
 /** What the last change came to, and what went wrong. */
@@ -12,6 +16,8 @@ let done = ''
 let error = ''
 
 const CONNECTED = 'Connected. Restart open Claude sessions to see them here.'
+/** The newest Claude Code the mod has been tested with. */
+const TESTED = '2.1.355'
 
 function el(tag, text, className = '') {
   const node = document.createElement(tag)
@@ -23,13 +29,21 @@ function el(tag, text, className = '') {
 /** The words for a state, and what can be done about it. */
 function said() {
   if (busy) return { words: busy, buttons: [] }
-  if (!status) return { words: error ? '' : 'Checking…', buttons: [] }
-  const { state, folder, ours } = status
+  const again = ['Try again', tryAgain]
+  if (!status) {
+    if (!unchecked) return { words: 'Checking…', buttons: [] }
+    const words = 'Agent Map could not check whether it is connected to Claude Code.'
+    return { words, reason: `Reason: ${unchecked.reason}`, buttons: [again], own: unchecked.own }
+  }
+  const { state, folder, ours, own } = status
   const elsewhere = folder && !ours ? `, from another folder: ${folder}` : ''
   const connect = ['Connect', () => change('claude_connect', 'Connecting…', CONNECTED)]
   const useOurs = ["Use this app's copy", () => change('claude_connect', 'Connecting…', CONNECTED)]
   const disconnect = ['Disconnect', () => change('claude_disconnect', 'Disconnecting…', 'Disconnected.')]
-  if (state === 'notFound') return { words: 'Claude Code was not found. To connect, run these two commands:', buttons: [], isByHand: true }
+  if (state === 'notFound') {
+    const words = 'Claude Code was not found on this PC. If it is not installed yet, install it and try again. If it is, run these two commands in a terminal:'
+    return { words, buttons: [again], own }
+  }
   // A marketplace can be left where removing it failed, and Disconnect is how to try that again.
   if (state === 'notConnected') return { words: done || 'Not connected.', buttons: status.isListed ? [connect, disconnect] : [connect] }
   if (state === 'turnedOff') return { words: `Turned off${elsewhere || '.'}`, buttons: [connect, disconnect] }
@@ -38,7 +52,7 @@ function said() {
 
 /** Built anew only when it changes, so that focus and a selection survive. */
 function drawInto(root, parts) {
-  const key = JSON.stringify([parts.words, parts.buttons.map(([name]) => name), parts.isByHand, status?.own, error])
+  const key = JSON.stringify([parts.words, parts.reason, parts.buttons.map(([name]) => name), parts.own, error])
   if (root.dataset.key === key) return
   root.dataset.key = key
   const hadFocus = root.contains(document.activeElement)
@@ -48,15 +62,18 @@ function drawInto(root, parts) {
   // Takes the focus while a button is away.
   words.tabIndex = -1
   const nodes = [words]
-  if (parts.isByHand) {
-    nodes.push(el('pre', `claude plugin marketplace add "${status.own}"\nclaude plugin install session-panel@agent-map --scope user`))
-  }
+  const byHand = parts.own
+    ? [el('pre', `claude plugin marketplace add "${parts.own}"\nclaude plugin install session-panel@agent-map --scope user`)]
+    : []
+  if (parts.reason) nodes.push(el('p', parts.reason, 'error'))
+  else nodes.push(...byHand)
   for (const [name, act] of parts.buttons) {
     const button = el('button', name, 'plain')
     button.type = 'button'
     button.onclick = act
     nodes.push(button)
   }
+  if (parts.reason && byHand.length) nodes.push(el('p', 'Or connect by hand, with these two commands in a terminal:'), ...byHand)
   if (error) {
     const alert = el('p', error, 'error')
     alert.setAttribute('role', 'alert')
@@ -78,25 +95,50 @@ export function drawConnect(alone = isAlone) {
   drawInto(document.querySelector('#claude-code'), parts)
   const offer = document.querySelector('#offer')
   // Only where there is something to offer, or something just done to tell of.
-  offer.hidden = !isAlone || !(status && (status.state !== 'connected' || done || error))
+  offer.hidden = !isAlone || !(status ? status.state !== 'connected' || done || error : unchecked)
   if (offer.hidden) return
-  // The notice above has said that it is not connected, and disconnecting is left to the settings.
+  // What the notice above has said is not said again, and disconnecting is left to the settings.
+  const isSaid = unchecked ? !busy : parts.words === 'Not connected.' || (parts.words === CONNECTED && !hasWritten())
   drawInto(offer, {
     ...parts,
-    words: parts.words === 'Not connected.' ? '' : parts.words,
+    words: isSaid ? '' : parts.words,
     buttons: parts.buttons.filter(([name]) => name !== 'Disconnect'),
   })
 }
 
-/** Whether to say the app is not connected, for the notice of an empty map. */
-export const isUnconnected = () => Boolean(status) && status.state !== 'connected'
+const hasWritten = () => hasHeard || status?.written !== false
+
+export const heardSession = () => {
+  hasHeard = true
+}
+
+/** What a map with nothing on it says. */
+export function emptyNotice() {
+  if (!status && unchecked) return 'Agent Map could not check its connection to Claude Code.'
+  if (status && status.state !== 'connected') return 'Agent Map is not connected to Claude Code.'
+  if (!hasWritten()) {
+    return `No session has reported yet. Restart any Claude Code sessions that are already open. Agent Map was tested with Claude Code ${TESTED}.`
+  }
+  return 'No Claude session is open. Start one and its map appears here.'
+}
+
+async function tryAgain() {
+  busy = 'Checking…'
+  drawConnect()
+  await ask()
+  busy = ''
+  drawConnect()
+}
 
 async function ask() {
   try {
     status = await invoke('claude_status')
+    unchecked = undefined
     error = ''
   } catch (cause) {
-    error = `Could not ask Claude Code: ${cause}`
+    const reason = cause?.reason ?? String(cause)
+    if (status) error = `Could not ask Claude Code: ${reason}`
+    else unchecked = { reason, own: cause?.own }
   }
 }
 

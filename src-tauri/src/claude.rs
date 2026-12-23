@@ -49,6 +49,15 @@ pub struct Status {
     own: String,
     /// Whether the marketplace is listed, which can be left where the plugin no longer is.
     is_listed: bool,
+    /// Whether the mod of any session has ever written here: its folder is left when the files go.
+    written: bool,
+}
+
+/// Why it could not be told, and where the copy is for the commands to run by hand.
+#[derive(Debug, Serialize)]
+pub struct Unchecked {
+    reason: String,
+    own: String,
 }
 
 /// What `claude` says of the two things that make a connection.
@@ -120,6 +129,7 @@ fn status_of(found: &Found, own: &str) -> Status {
         folder,
         own: own.to_string(),
         is_listed: found.source.is_some(),
+        written: false,
     }
 }
 
@@ -332,8 +342,15 @@ async fn off_the_window<T: Send + 'static>(
 }
 
 #[tauri::command]
-pub async fn claude_status(app: tauri::AppHandle) -> Result<Status, String> {
+pub async fn claude_status(app: tauri::AppHandle) -> Result<Status, Unchecked> {
+    let own = app
+        .path()
+        .resource_dir()
+        .map(|resources| own_folder(&resources))
+        .unwrap_or_default();
     off_the_window(app, |claude, own| {
+        let written = env::var_os("USERPROFILE")
+            .is_some_and(|home| Path::new(&home).join(".agent-map/sessions").is_dir());
         let Some(claude) = claude else {
             return Ok(Status {
                 state: State::NotFound,
@@ -341,11 +358,16 @@ pub async fn claude_status(app: tauri::AppHandle) -> Result<Status, String> {
                 ours: false,
                 own,
                 is_listed: false,
+                written,
             });
         };
-        Ok(status_of(&look(&claude)?, &own))
+        Ok(Status {
+            written,
+            ..status_of(&look(&claude)?, &own)
+        })
     })
     .await
+    .map_err(|reason| Unchecked { reason, own })
 }
 
 #[tauri::command]

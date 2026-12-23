@@ -146,3 +146,13 @@ test('the days shown start where the counting did, within the period', () => {
   // The clock set back to before counting began.
   assert.deepEqual(bars(emptyHistory(NOW + 3 * DAY), 7).map(bar => bar.day), [dayOf(NOW)])
 })
+
+test("where the agents could not be read, what is used is not said to be Claude's", () => {
+  assert.deepEqual(today(after(session(10, [], { failed: 'agent.list' }))), { 'Not known': [10, 0] })
+  assert.deepEqual(today(after(session(10, [], { failed: 'session.root' }))), { Claude: [10, 0] })
+})
+
+test("a session with no folder is not counted before its name is read", () => {
+  const unnamed = session(10, [], { cwd: 'C:\\x\\scratch-workspaces\\a\\b\\scratch-2026-12-22-1', isUnnamed: true })
+  assert.deepEqual(today(after(unnamed)), {})
+})

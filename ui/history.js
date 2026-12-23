@@ -2,7 +2,7 @@
 // Kept are only days, project and agent names, ids and numbers. `usd` is the estimated price, which
 // is what shares are told by; it is never shown.
 
-import { isShown, nameOf, projectName } from './model.js'
+import { isShown, isUntold, nameOf, projectName } from './model.js'
 
 const DAY = 86_400_000
 const KEPT_DAYS = 366
@@ -75,7 +75,7 @@ function lookAt(session, before, now, added) {
   const rest = total - past - Object.values(runs).reduce((sum, [usd]) => sum + usd, 0)
   // Of a partial one never seen, the rest may be from long ago.
   // `before.startedAt` is the newest start seen: another one than that has not been followed.
-  const isUnfollowed = session.isPartial && startedAt !== before?.startedAt
+  const isUnfollowed = isUntold(session) || (session.isPartial && startedAt !== before?.startedAt)
   if (before || !session.isPartial) add(isUnfollowed ? UNKNOWN : CLAUDE, rest - was.own)
   return { at: now, startedAt: Math.max(startedAt, was.startedAt ?? 0), total, own: Math.max(was.own, rest), past, runs }
 }
@@ -119,7 +119,8 @@ export function additions(seen, since, sessions, now) {
   let isChanged = false
   for (const session of sessions) {
     // An older mod tells no usage, and before its first look nothing says whose it is.
-    if (typeof session.usage.usd !== 'number' || session.isPartial === null) continue
+    // And one with no folder is counted by its name, so not before that is read.
+    if (typeof session.usage.usd !== 'number' || session.isPartial === null || session.isUnnamed) continue
     const id = session.sessionId
     const before = own(seen, id)
     const isNew = session.startedAt >= since && session.startedAt > now - KEPT_SEEN

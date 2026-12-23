@@ -1,5 +1,5 @@
 import { alertsOf } from './alerts.js'
-import { drawConnect, isUnconnected, look as lookAtClaude } from './connect.js'
+import { drawConnect, emptyNotice, heardSession, look as lookAtClaude } from './connect.js'
 import { dayOf, emptyHistory, record, summaryOf } from './history.js'
 import { fit, SPARE, zoom } from './layout.js'
 import { drawLines, pace } from './lines.js'
@@ -14,11 +14,13 @@ import {
   miniOf,
   percentOf,
   sessionFrom,
+  settlePlugins,
   tabName,
   tokensOf,
   wordFor,
 } from './model.js'
 import { initPalettes } from './palettes.js'
+import { drawPlugins, initPlugins } from './plugins.js'
 import { initUpdates } from './update.js'
 
 const { invoke, Channel } = window.__TAURI__.core
@@ -383,6 +385,7 @@ function draw() {
     setText(claude.querySelector('.model'), engineName(session))
     setText(claude.querySelector('.task'), session.task || 'Waiting for your next message')
     claude.querySelector('.task').title = session.task
+    claude.querySelector('.partial').hidden = !session.failed
     setText(claude.querySelector('.action'), action)
     if (claude.querySelector('.action').title !== action) claude.querySelector('.action').title = action
     const share = claudeShare(session)
@@ -396,6 +399,7 @@ function draw() {
   const isCalm = sessions.every(one => groupsOf(one, Date.now()).flatMap(group => group.agents).filter(agent => agent.isOnline).length <= SPARE)
   const shown = [
     $('#notice').textContent,
+    Boolean(session?.failed),
     sessions.map(one => [tabName(one), claudeOf(one).state]),
     $('#meters .limits').children.length,
     groups.map(group => [group.line, group.agents.map(one => [one.id, one.isOnline])]),
@@ -444,6 +448,8 @@ async function loadHistory() {
   try {
     const text = await invoke('history_load')
     history = text ? JSON.parse(text) : emptyHistory(Date.now())
+    // A history there already says an earlier version ran here.
+    settlePlugins(Boolean(text))
     // Kept at once, so that the counting begins now also where nothing happens before it is closed.
     if (!text) await keepHistory()
   } catch (error) {
@@ -608,9 +614,8 @@ async function refresh() {
     } catch (error) {
       console.error(error)
     }
-    if (sessions.length === 0) {
-      notice = isUnconnected() ? 'Agent Map is not connected to Claude Code.' : 'No Claude session is open. Start one and its map appears here.'
-    }
+    if (sessions.length === 0) notice = emptyNotice()
+    else heardSession()
   } catch (error) {
     notice = `Could not read the sessions: ${error}`
   }
@@ -683,7 +688,9 @@ for (const input of document.querySelectorAll('input[name="theme"]')) {
     themeTitleBar()
   }
 }
-initPalettes(() => isMini && sizeMini().catch(console.error))
+const onScreen = () => isMini && sizeMini().catch(console.error)
+initPalettes(onScreen)
+initPlugins(onScreen)
 
 systemDark.addEventListener('change', showTheme)
 showTheme()
@@ -720,6 +727,7 @@ panel.addEventListener('beforetoggle', event => {
   placePanel()
   // Task Manager can change it meanwhile.
   if (event.newState !== 'open') return
+  drawPlugins()
   showAutostart()
   lookAtClaude()
 })

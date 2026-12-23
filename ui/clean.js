@@ -74,7 +74,11 @@ export const cleanSession = raw => ({
   startedAt: number(raw.startedAt),
   updatedAt: number(raw.updatedAt),
   isStale: raw.isStale === true,
+  isUnnamed: raw.isUnnamed === true,
   title: textIfAny(raw.title),
+  // Of a newer mod: its version, and the calls to Claude Code that failed.
+  version: textIfAny(raw.version),
+  failed: textIfAny(raw.failed),
   cwd: text(raw.cwd),
   model: text(raw.model),
   effort: text(raw.effort),

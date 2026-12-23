@@ -4,9 +4,39 @@ import { cleanSession, rosterEntries } from './clean.js'
 
 const DONE_FOR = 20_000
 
-// Plugins whose agents are left out, running or not.
-const HIDDEN = ['claude-security', 'pr-review-toolkit', 'feature-dev']
-export const isShown = name => !HIDDEN.some(plugin => name.startsWith(`${plugin}:`))
+// Which plugins' agents are left out, running or not, is picked in the settings (ui/plugins.js). Those
+// that versions before the choice left out stay so where one of them had run here.
+const EARLIER = ['claude-security', 'pr-review-toolkit', 'feature-dev']
+const HIDDEN = 'hiddenPlugins'
+
+/** '' for an agent of no plugin. */
+const pluginOf = name => name.slice(0, Math.max(0, name.indexOf(':')))
+export const isShown = name => !hidden.has(pluginOf(name))
+
+/** The plugins whose agents have been offered. */
+export const offeredPlugins = () => [...offered].sort((a, b) => a.localeCompare(b))
+
+function noteOffered(names) {
+  const added = names.map(pluginOf).filter(plugin => plugin && !offered.has(plugin))
+  if (added.length === 0) return
+  for (const plugin of added) offered.add(plugin)
+  localStorage.setItem('plugins', JSON.stringify([...offered]))
+}
+
+export function setShown(plugin, on) {
+  if (on) hidden.delete(plugin)
+  else hidden.add(plugin)
+  localStorage.setItem(HIDDEN, JSON.stringify([...hidden]))
+}
+
+/** Once, before the first session is read: `ranBefore` says whether an earlier version has run here. */
+export function settlePlugins(ranBefore) {
+  if (localStorage.getItem(HIDDEN) !== null) return
+  // A damaged history reads as none; what the map has kept tells too.
+  const isOld = ranBefore || ['roster', 'seen'].some(key => localStorage.getItem(key) !== null)
+  hidden = new Set(isOld ? EARLIER : [])
+  localStorage.setItem(HIDDEN, JSON.stringify([...hidden]))
+}
 
 const fileName = path => path.split(/[\\/]/).pop()
 
@@ -46,6 +76,11 @@ function kept(key, fallback) {
     return fallback
   }
 }
+
+// Left out until it is settled.
+let hidden = new Set(kept(HIDDEN, EARLIER))
+const offered = new Set(kept('plugins', []))
+noteOffered(rosterEntries(kept('roster', [])).map(one => one.name))
 
 /** The agents seen last, for a session that lists none before its first message. */
 function rosterOf(own) {
@@ -148,6 +183,7 @@ export function sessionFrom(raw) {
   const { agents, roster, results, ...facts } = cleanSession(raw)
   const runs = Object.values(agents)
   remember(runs)
+  noteOffered([...rosterEntries(roster).map(one => one.name), ...runs.map(run => run.kind)])
   const session = {
     ...facts,
     // An older mod, which told no isPartial either, said false when it did not know.
@@ -250,9 +286,12 @@ function shareOf(runs, session) {
   return total > 0 ? Math.min(100, (own / total) * 100) : 0
 }
 
+/** The mod could not ask for the agents, so whose the usage is stays untold. */
+export const isUntold = session => Boolean(session.failed?.includes('agent.list'))
+
 /** What the known agents did not use; unknown where some were never seen. */
 export const claudeShare = session =>
-  !session.isPartial && (session.usage.usd ?? 0) > 0 ? 100 - shareOf(session.runs, session) : 0
+  !session.isPartial && !isUntold(session) && (session.usage.usd ?? 0) > 0 ? 100 - shareOf(session.runs, session) : 0
 
 // The context's groups, as the desktop app has them. A kind not known goes with the first.
 const PARTS = [

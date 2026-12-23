@@ -5,7 +5,7 @@ import { test } from 'node:test'
 // What an earlier look remembered of this agent.
 const SEEN = JSON.stringify({ tester: { model: 'claude-sonnet-5-6', effort: 'low', at: 1 } })
 globalThis.localStorage = { getItem: key => (key === 'seen' ? SEEN : null), setItem: () => {} }
-const { folderName, projectName, tabName, miniOf, claudeOf, claudeShare, contextOf, groupsOf, metersOf, sessionFrom, tokensOf } = await import('./model.js')
+const { folderName, projectName, tabName, miniOf, claudeOf, claudeShare, contextOf, groupsOf, metersOf, sessionFrom, tokensOf, isShown, offeredPlugins, setShown, settlePlugins } = await import('./model.js')
 const { cleanSession } = await import('./clean.js')
 const { alertsOf } = await import('./alerts.js')
 const { emptyHistory, record } = await import('./history.js')
@@ -130,6 +130,7 @@ test('an older mod tells no calls, so nothing is said of them', () => {
 test("Claude's share is hidden when not all usage is known", () => {
   assert.equal(claudeShare(session({ usage: { usd: 4 }, isPartial: true })), 0)
   assert.equal(claudeShare(session({ usage: { usd: 4 }, isPartial: false })), 100)
+  assert.equal(claudeShare(session({ usage: { usd: 4 }, isPartial: false, failed: 'agent.list' })), 0)
 })
 
 test('no context before the first tokens', () => {
@@ -344,4 +345,44 @@ test('every field of a session with a wrong type reads as its default', () => {
 test('a wrong type is read as the field left out', () => {
   const it = session({ cwd: 12345, title: 7, model: {}, task: null, usage: { usd: '3', rateLimits: {} }, roster: [1], agents: undefined, calls: 4 })
   assert.deepEqual([it.cwd, it.title, it.model, it.task, it.usage.usd, it.usage.rateLimits, it.roster, it.calls], ['', undefined, '', '', undefined, [], [], undefined])
+})
+
+// Last: these change what the others above are read with.
+test('which plugins are shown is picked, and offered ones are listed', () => {
+  const names = () => groupsOf(session({ roster: { a: { name: 'feature-dev:x', source: 'plugin' }, b: { name: 'other:y', source: 'plugin' } } }), 0).flatMap(group => group.agents.map(one => one.id))
+  // What was kept from an earlier look says this install is not new.
+  settlePlugins(false)
+  assert.deepEqual(names(), ['other:y'])
+  setShown('feature-dev', true)
+  assert.deepEqual(names(), ['feature-dev:x', 'other:y'])
+  assert.ok(offeredPlugins().includes('feature-dev') && offeredPlugins().includes('other'))
+  setShown('other', false)
+  assert.deepEqual(names(), ['feature-dev:x'])
+  assert.equal(isShown('other:y'), false)
+  setShown('other', true)
+  assert.deepEqual(names(), ['feature-dev:x', 'other:y'])
+})
+
+test('an install that ran an earlier version keeps the three plugins hidden, and a choice stays', async () => {
+  const kept = new Map()
+  globalThis.localStorage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)) }
+  const earlier = await import('./model.js?earlier')
+  earlier.settlePlugins(true)
+  assert.equal(earlier.isShown('feature-dev:x'), false)
+  assert.equal(earlier.isShown('other:y'), true)
+  earlier.setShown('feature-dev', true)
+  earlier.settlePlugins(true)
+  assert.equal((await import('./model.js?again')).isShown('feature-dev:x'), true)
+
+  kept.clear()
+  const fresh = await import('./model.js?fresh')
+  fresh.settlePlugins(false)
+  assert.equal(fresh.isShown('feature-dev:x'), true)
+
+  // Also without a history, where the map has kept what it saw.
+  kept.clear()
+  kept.set('seen', '{}')
+  const damaged = await import('./model.js?damaged')
+  damaged.settlePlugins(false)
+  assert.equal(damaged.isShown('claude-security:x'), false)
 })
