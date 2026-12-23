@@ -145,6 +145,8 @@ export function additions(seen, since, sessions, now) {
     }
     if (before || isNew) added.push(...found)
     if (!before && (!isNew || session.isPartial)) after.own = Math.max(0, after.own)
+    // Nothing of that one was counted, so nothing can be counted again when its agents are told.
+    if (!before && isNew && session.isPartial) delete after.unsure
     // Everything but the time of the look, which alone is written once a day, to keep it from being
     // dropped as long gone.
     const told = one => JSON.stringify([one.startedAt, one.total, one.own, one.past, one.runs, one.unsure])

@@ -170,6 +170,9 @@ test('what was used while the agents were untold is not counted again when they 
   assert.equal(spent(after(untold(10), JSON.parse(JSON.stringify(session(10, [run('a', 5)]))))), 10)
   const reopened = JSON.parse(JSON.stringify(after(untold(10), untold(12))))
   assert.equal(spent(record(reopened, [session(12, [run('a', 8)])], NOW)), 12)
+  // Of a resumed one first seen in the failure nothing was counted, so all of the agents' is new.
+  const resumed = (usd, runs, over) => session(usd, runs, { isPartial: true, ...over })
+  assert.deepEqual(today(after(resumed(10, [], { failed: 'agent.list' }), resumed(10, [run('a', 4)]))), { a: [4, 0] })
   // Nothing from before the counting comes back with the agents.
   const old = (usd, runs, over) => session(usd, runs, { startedAt: NOW - DAY, isPartial: true, ...over })
   assert.equal(spent(after(old(10, [], { failed: 'agent.list' }), old(10, [run('a', 8)]))), 0)
