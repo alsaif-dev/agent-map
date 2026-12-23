@@ -41,5 +41,5 @@ sessions write theirs again within seconds. Or delete the `.agent-map` folder yo
 
 ## Notifications
 
-A "Claude is done" notification shows the start of your latest prompt. your system may keep it in its
+A "Claude is done" notification shows the start of your latest prompt. Your system may keep it in its
 notification list. Each kind of notification can be turned off in the settings.

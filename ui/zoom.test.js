@@ -7,8 +7,10 @@ import { test } from 'node:test'
 /** A page with only what ui/layout.js and ui/lines.js ask of one. Sizes are given in own pixels. */
 function page(isOwnPixels) {
   const app = element({ isUnderApp: true, box: { left: 0, top: 0, width: 500, height: 1000 } })
+  app.contains = node => node.isUnderApp
   function element({ isUnderApp = false, box, ...more } = {}) {
     const node = {
+      isUnderApp,
       style: { setProperty() {} },
       dataset: {},
       children: [],
@@ -62,6 +64,8 @@ function page(isOwnPixels) {
   globalThis.matchMedia = () => ({ matches: true })
   globalThis.innerWidth = 560
   globalThis.innerHeight = 760
+  // As the settings' button is in the mini view: beside #app, which keeps the zoom it last had.
+  ids.outside = element({ box: { left: 500, top: 10, width: 30, height: 30 } })
   return ids
 }
 
@@ -92,4 +96,16 @@ test('the lines run to the same places, whichever way boxes are measured', async
   const stop = chromium.find(one => one.r === 6)
   assert.deepEqual([stop.cx, stop.cy], [6, 170])
   assert.deepEqual(await drawn(true), chromium)
+})
+
+test('only what the zoom is on is measured by it', async () => {
+  const { rectOf } = await import('./rect.js')
+  for (const isOwnPixels of [false, true]) {
+    const ids = page(isOwnPixels)
+    ids.app.style.zoom = 0.5
+    assert.equal(rectOf(ids.outside).bottom, 40, 'outside #app')
+    assert.equal(rectOf(ids.claude).bottom, 50, 'under it')
+    ids.app.hidden = true
+    assert.equal(rectOf(ids.outside).bottom, 40, 'with the map away')
+  }
 })

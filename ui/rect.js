@@ -17,6 +17,9 @@ function isDivided() {
 
 export function rectOf(element) {
   const { left, top, right, bottom, width, height } = element.getBoundingClientRect()
-  const by = isDivided() ? Number(document.getElementById('app').style.zoom) || 1 : 1
+  const app = document.getElementById('app')
+  // Not what is beside #app, as the settings' button is in the mini view: the zoom left on #app is not its own.
+  const isZoomed = !app.hidden && app.contains(element)
+  const by = isZoomed && isDivided() ? Number(app.style.zoom) || 1 : 1
   return { left: left * by, top: top * by, right: right * by, bottom: bottom * by, width: width * by, height: height * by }
 }
