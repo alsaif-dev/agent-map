@@ -1,5 +1,7 @@
-# Whether the app builds, passes its tests, installs and opens on every system it is meant for. Runs on this
-# branch only, and needs no key: nothing here is signed for updates.
+# Whether the app builds, passes its tests, installs, opens, connects and updates on every system it is meant
+# for. Runs on this branch only, and needs no key or account: the update trial makes a key of its own.
+# Not proved here: a signed-in session feeding the map, a notification being seen, a real Windows 10 (2022 is
+# its closest server), Wayland, and a Mac's first start of a downloaded app.
 name: Systems trial
 on:
   push:
@@ -14,10 +16,10 @@ jobs:
         # windows-2022 is the closest to Windows 10 there is. The AppImage is built on the oldest Ubuntu, so
         # that it starts on newer ones; ubuntu-latest builds and opens it there too.
         os: [windows-2022, windows-2025, windows-11-arm, macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-latest]
-        part: [page-and-mod, rust, bundle]
+        part: [page-and-mod, rust, bundle, update]
     name: ${{ matrix.part }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -41,7 +43,7 @@ jobs:
         timeout-minutes: 5
         run: |
           node scripts/check-versions.mjs
-          node --test "ui/*.test.js"
+          node --test "ui/*.test.js" "scripts/*.test.mjs"
       - name: Mod tests
         if: matrix.part == 'page-and-mod' && !cancelled()
         timeout-minutes: 10
@@ -74,15 +76,21 @@ jobs:
           fi
       - name: Install the bundle and open what was installed
         if: matrix.part == 'bundle' && !cancelled()
-        timeout-minutes: 8
+        timeout-minutes: 20
         run: |
+          # Each proof runs, whatever the one before it came to.
+          failed=0
           bundle=src-tauri/target/release/bundle
+          export CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude-config"
+          if [ "$RUNNER_OS" = Windows ]; then export CLAUDE_CONFIG_DIR="$(cygpath -m "$CLAUDE_CONFIG_DIR")"; fi
+          npm install --global @anthropic-ai/claude-code@2.1.355
           case "$RUNNER_OS" in
             Windows)
               setup=$(ls "$bundle"/nsis/*-setup.exe)
               SETUP="$(cygpath -w "$setup")" timeout 180 powershell -NoProfile -Command 'Start-Process -FilePath $env:SETUP -ArgumentList /S -Wait'
               installed="$(cygpath -u "$LOCALAPPDATA")/Agent Map"
-              node .github/trial/open.mjs installed "$(cygpath -m "$installed/agent-map.exe")" "$(cygpath -m "$installed/claude")"
+              node .github/trial/open.mjs installed "$(cygpath -m "$installed/agent-map.exe")" "$(cygpath -m "$installed/claude")" || failed=1
+              node .github/trial/features.mjs "$(cygpath -m "$installed/agent-map.exe")" || failed=1
               ;;
             macOS)
               hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$bundle"/dmg/*.dmg
@@ -90,15 +98,27 @@ jobs:
               hdiutil detach "$RUNNER_TEMP/dmg"
               codesign --verify --deep --strict --verbose=2 "/Applications/Agent Map.app"
               rm -rf "$HOME/.agent-map/claude"
-              node .github/trial/open.mjs installed "/Applications/Agent Map.app/Contents/MacOS/agent-map" "$HOME/.agent-map/claude"
+              node .github/trial/open.mjs installed "/Applications/Agent Map.app/Contents/MacOS/agent-map" "$HOME/.agent-map/claude" || failed=1
+              node .github/trial/features.mjs "/Applications/Agent Map.app/Contents/MacOS/agent-map"
               ;;
             Linux)
               image=$(ls "$bundle"/appimage/*.AppImage)
               chmod +x "$image"
               rm -rf "$HOME/.agent-map/claude"
-              xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- node .github/trial/open.mjs installed "$image" "$HOME/.agent-map/claude"
+              xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- node .github/trial/open.mjs installed "$image" "$HOME/.agent-map/claude" || failed=1
+              xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- node .github/trial/features.mjs "$image" || failed=1
               ;;
           esac
+          exit $failed
+      - name: Update an older build to a newer one
+        if: matrix.part == 'update'
+        timeout-minutes: 50
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- node .github/trial/update.mjs
+          else
+            node .github/trial/update.mjs
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.part == 'bundle' && !cancelled()
         with:
