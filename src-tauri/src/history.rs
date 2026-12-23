@@ -4,13 +4,13 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use crate::sessions;
 
@@ -36,9 +36,16 @@ fn failure(refused: bool) -> impl Fn(io::Error) -> Failure {
 pub struct Store {
     /// The app's own folder, with the sessions' in it.
     folder: PathBuf,
-    /// The newest there is, until it is written.
-    pending: Option<String>,
-    written: Option<Instant>,
+    /// The newest there is, until it is written. Held only to take it or to leave one, so that keeping
+    /// never waits for the disk.
+    pending: Mutex<Option<String>>,
+    /// Held for as long as the files are read or written, so that one is done at a time and an older
+    /// text never takes a newer one's place. When it was last written.
+    disk: Mutex<Option<Instant>>,
+}
+
+fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn remove(path: &Path) -> io::Result<()> {
@@ -87,14 +94,15 @@ impl Store {
     pub fn new(folder: PathBuf) -> Self {
         Store {
             folder,
-            pending: None,
-            written: None,
+            pending: Mutex::new(None),
+            disk: Mutex::new(None),
         }
     }
 
     /// None where there is none yet, or where it was damaged and is now set aside.
-    fn load(&mut self) -> io::Result<Option<String>> {
-        self.flush()?;
+    fn load(&self) -> io::Result<Option<String>> {
+        let mut written = held(&self.disk);
+        self.write(&mut written)?;
         let path = self.folder.join(FILE);
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
@@ -115,25 +123,40 @@ impl Store {
         }
     }
 
-    pub(crate) fn keep(&mut self, text: String) -> io::Result<()> {
-        self.pending = Some(text);
-        self.flush_due()
+    /// Writes nothing: it is asked for on the window's thread, in the order the page sends them.
+    pub(crate) fn keep(&self, text: String) {
+        *held(&self.pending) = Some(text);
     }
 
-    pub fn flush_due(&mut self) -> io::Result<()> {
-        if self.written.is_some_and(|at| at.elapsed() < PAUSE) {
+    pub fn flush_due(&self) -> io::Result<()> {
+        let mut written = held(&self.disk);
+        if written.is_some_and(|at| at.elapsed() < PAUSE) {
             return Ok(());
         }
-        self.flush()
+        self.write(&mut written)
     }
 
-    /// Writes beside it and then renames, so that it is never found half written.
-    pub fn flush(&mut self) -> io::Result<()> {
-        let Some(text) = &self.pending else {
+    /// Waits for a write under way, so that the newest is on the disk when it returns.
+    pub fn flush(&self) -> io::Result<()> {
+        self.write(&mut held(&self.disk))
+    }
+
+    fn write(&self, written: &mut Option<Instant>) -> io::Result<()> {
+        let Some(text) = held(&self.pending).take() else {
             return Ok(());
         };
         // Also after a failure, which is then not tried again at once.
-        self.written = Some(Instant::now());
+        *written = Some(Instant::now());
+        let done = self.replace(&text);
+        if done.is_err() {
+            // Still to be written, unless there is a newer one by now.
+            held(&self.pending).get_or_insert(text);
+        }
+        done
+    }
+
+    /// Writes beside it and then renames, so that it is never found half written.
+    fn replace(&self, text: &str) -> io::Result<()> {
         fs::create_dir_all(&self.folder)?;
         let temporary = self.folder.join(TEMPORARY);
         let mut file = fs::File::create(&temporary)?;
@@ -141,14 +164,13 @@ impl Store {
         // On the disk before it takes the old one's place.
         file.sync_all()?;
         drop(file);
-        fs::rename(&temporary, self.folder.join(FILE))?;
-        self.pending = None;
-        Ok(())
+        fs::rename(&temporary, self.folder.join(FILE))
     }
 
     /// Removes the history and the sessions' files, and nothing else. Nothing where either folder is a
     /// link to another, which could hold anything. Else all are tried; the first failure is told.
-    fn delete(&mut self) -> Result<(), Failure> {
+    fn delete(&self) -> Result<(), Failure> {
+        let mut written = held(&self.disk);
         let folder = self.folder.join("sessions");
         let found = |path: &Path| is_own_folder(path).map_err(failure(true));
         let (own, own_sessions) = (found(&self.folder)?, found(&folder)?);
@@ -158,8 +180,8 @@ impl Store {
             )));
         }
         // What is kept next is written at once.
-        self.pending = None;
-        self.written = None;
+        *held(&self.pending) = None;
+        *written = None;
         if own.is_none() {
             return Ok(());
         }
@@ -203,30 +225,31 @@ impl Store {
     }
 }
 
-fn with<T>(
-    store: &Mutex<Store>,
-    act: impl FnOnce(&mut Store) -> io::Result<T>,
+/// Off the thread that draws the window, as the disk takes its time.
+async fn off_the_window<T: Send + 'static>(
+    app: AppHandle,
+    act: impl FnOnce(&Store) -> T + Send + 'static,
 ) -> Result<T, String> {
-    let mut store = store.lock().map_err(|e| e.to_string())?;
-    act(&mut store).map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || act(&app.state::<Store>()))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn history_load(store: State<'_, Mutex<Store>>) -> Result<Option<String>, String> {
-    with(&store, Store::load)
+pub async fn history_load(app: AppHandle) -> Result<Option<String>, String> {
+    off_the_window(app, |store| store.load().map_err(|e| e.to_string())).await?
 }
 
 #[tauri::command]
-pub fn history_keep(store: State<'_, Mutex<Store>>, text: String) -> Result<(), String> {
-    with(&store, |store| store.keep(text))
+pub fn history_keep(store: State<'_, Store>, text: String) {
+    store.keep(text);
 }
 
 #[tauri::command]
-pub fn delete_data(store: State<'_, Mutex<Store>>) -> Result<(), Failure> {
-    let mut store = store
-        .lock()
-        .map_err(|e| failure(true)(io::Error::other(e.to_string())))?;
-    store.delete()
+pub async fn delete_data(app: AppHandle) -> Result<(), Failure> {
+    off_the_window(app, Store::delete)
+        .await
+        .map_err(|e| failure(true)(io::Error::other(e)))?
 }
 
 #[cfg(test)]
@@ -248,12 +271,14 @@ mod tests {
     #[test]
     fn keeps_what_it_is_given_and_writes_no_more_than_now_and_then() {
         let folder = folder("keep");
-        let mut store = Store::new(folder.clone());
+        let store = Store::new(folder.clone());
         assert_eq!(store.load().unwrap(), None);
-        store.keep(WHOLE.into()).unwrap();
+        store.keep(WHOLE.into());
+        store.flush_due().unwrap();
         assert_eq!(fs::read_to_string(folder.join(FILE)).unwrap(), WHOLE);
         let next = r#"{"days":{"a":{}},"seen":{}}"#;
-        store.keep(next.into()).unwrap();
+        store.keep(next.into());
+        store.flush_due().unwrap();
         assert_eq!(fs::read_to_string(folder.join(FILE)).unwrap(), WHOLE);
         store.flush().unwrap();
         assert_eq!(store.load().unwrap().as_deref(), Some(next));
@@ -262,9 +287,38 @@ mod tests {
     }
 
     #[test]
+    fn keeping_writes_nothing_on_the_thread_that_asks() {
+        let folder = folder("later");
+        let store = Store::new(folder.clone());
+        store.keep(WHOLE.into());
+        assert!(!folder.join(FILE).exists());
+        store.flush_due().unwrap();
+        assert_eq!(fs::read_to_string(folder.join(FILE)).unwrap(), WHOLE);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_write_under_way_holds_up_no_keeping_and_is_waited_for() {
+        let folder = folder("under-way");
+        let store = std::sync::Arc::new(Store::new(folder.clone()));
+        let under_way = held(&store.disk);
+        for text in ["older", "newer"] {
+            store.keep(text.into());
+        }
+        let other = store.clone();
+        let flushed = std::thread::spawn(move || other.flush().unwrap());
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!flushed.is_finished());
+        drop(under_way);
+        flushed.join().unwrap();
+        assert_eq!(fs::read_to_string(folder.join(FILE)).unwrap(), "newer");
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn a_damaged_file_is_set_aside_without_replacing_an_earlier_one() {
         let folder = folder("damaged");
-        let mut store = Store::new(folder.clone());
+        let store = Store::new(folder.clone());
         for text in ["{half", "{again", "{more"] {
             fs::write(folder.join(FILE), text).unwrap();
             assert_eq!(store.load().unwrap(), None);
@@ -304,8 +358,8 @@ mod tests {
         )
         .unwrap();
         fs::write(folder.join("sessions/my notes.json"), r#"{"sessionId":"#).unwrap();
-        let mut store = Store::new(folder.clone());
-        store.pending = Some(WHOLE.into());
+        let store = Store::new(folder.clone());
+        store.keep(WHOLE.into());
         store.delete().unwrap();
         store.flush().unwrap();
         assert!(history.iter().all(|name| !folder.join(name).exists()));
@@ -343,11 +397,11 @@ mod tests {
         let linked = folder("linked");
         fs::remove_dir_all(&linked).unwrap();
         junction(&linked, &elsewhere);
-        let mut store = Store::new(linked.clone());
-        store.pending = Some(WHOLE.into());
+        let store = Store::new(linked.clone());
+        store.keep(WHOLE.into());
         // Refused, not half done: what waits to be written still does.
         assert!(store.delete().unwrap_err().refused);
-        assert!(store.pending.is_some());
+        assert!(store.pending.lock().unwrap().is_some());
 
         let own = folder("own");
         fs::remove_dir(own.join("sessions")).unwrap();
