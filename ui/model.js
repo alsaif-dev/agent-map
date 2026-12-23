@@ -9,6 +9,18 @@ const DONE_FOR = 20_000
 const EARLIER = ['claude-security', 'pr-review-toolkit', 'feature-dev']
 const HIDDEN = 'hiddenPlugins'
 
+const isText = value => typeof value === 'string'
+
+/** The choice as saved; null with none, or with what is no list of names. */
+function savedHidden() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HIDDEN))
+    return Array.isArray(saved) && saved.every(isText) ? saved : null
+  } catch {
+    return null
+  }
+}
+
 /** '' for an agent of no plugin. */
 const pluginOf = name => name.slice(0, Math.max(0, name.indexOf(':')))
 export const isShown = name => !hidden.has(pluginOf(name))
@@ -31,7 +43,7 @@ export function setShown(plugin, on) {
 
 /** Once, before the first session is read: `ranBefore` says whether an earlier version has run here. */
 export function settlePlugins(ranBefore) {
-  if (localStorage.getItem(HIDDEN) !== null) return
+  if (savedHidden()) return
   // A damaged history reads as none; what the map has kept tells too.
   const isOld = ranBefore || ['roster', 'seen'].some(key => localStorage.getItem(key) !== null)
   hidden = new Set(isOld ? EARLIER : [])
@@ -78,8 +90,8 @@ function kept(key, fallback) {
 }
 
 // Left out until it is settled.
-let hidden = new Set(kept(HIDDEN, EARLIER))
-const offered = new Set(kept('plugins', []))
+let hidden = new Set(savedHidden() ?? EARLIER)
+const offered = new Set(kept('plugins', []).filter(isText))
 noteOffered(rosterEntries(kept('roster', [])).map(one => one.name))
 
 /** The agents seen last, for a session that lists none before its first message. */
@@ -158,6 +170,8 @@ export const tabName = ({ cwd, title }) => title?.trim() || folderName(cwd)
 
 /** What its usage counts to: the folder's name, or where there is no folder the session's own. */
 export function projectName({ cwd, title }) {
+  // Never told, where the mod could not ask for it.
+  if (!cwd) return 'Not known'
   const folder = folderName(cwd)
   return folder === 'No folder' ? title?.trim() || folder : folder
 }

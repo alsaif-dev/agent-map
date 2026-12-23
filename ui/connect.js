@@ -5,7 +5,7 @@ const { invoke } = window.__TAURI__.core
 
 /** What Rust last told, none before the first look. */
 let status
-/** Why there is none and where this app's copy is, where the looks have failed. */
+/** Why there is none and where this app's copy is, where the last look failed. */
 let unchecked
 /** A session has been read since the app started. */
 let hasHeard = false
@@ -136,9 +136,9 @@ async function ask() {
     unchecked = undefined
     error = ''
   } catch (cause) {
-    const reason = cause?.reason ?? String(cause)
-    if (status) error = `Could not ask Claude Code: ${reason}`
-    else unchecked = { reason, own: cause?.own }
+    // What was told before may no longer be so.
+    unchecked = { reason: cause?.reason ?? String(cause), own: cause?.own || status?.own || unchecked?.own }
+    status = undefined
   }
 }
 

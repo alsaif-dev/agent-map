@@ -386,3 +386,21 @@ test('an install that ran an earlier version keeps the three plugins hidden, and
   damaged.settlePlugins(false)
   assert.equal(damaged.isShown('claude-security:x'), false)
 })
+
+test('a damaged saved list of plugins stops nothing and counts as none', async () => {
+  const kept = new Map()
+  globalThis.localStorage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)) }
+  let n = 0
+  for (const damaged of ['[1,null]', '{"a":1}', '"feature-dev"', 'null', '[', '["x",2]']) {
+    for (const isOld of [false, true]) {
+      kept.clear()
+      kept.set('plugins', '[1,null,"other"]')
+      kept.set('hiddenPlugins', damaged)
+      const it = await import(`./model.js?damaged-list-${n++}`)
+      assert.deepEqual(it.offeredPlugins(), ['other'])
+      it.settlePlugins(isOld)
+      assert.deepEqual([it.isShown('feature-dev:x'), it.isShown('x:y')], [!isOld, true], damaged)
+      assert.equal(kept.get('hiddenPlugins'), JSON.stringify(isOld ? ['claude-security', 'pr-review-toolkit', 'feature-dev'] : []))
+    }
+  }
+})

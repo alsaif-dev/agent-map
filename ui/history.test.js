@@ -156,3 +156,36 @@ test("a session with no folder is not counted before its name is read", () => {
   const unnamed = session(10, [], { cwd: 'C:\\x\\scratch-workspaces\\a\\b\\scratch-2026-12-22-1', isUnnamed: true })
   assert.deepEqual(today(after(unnamed)), {})
 })
+
+const spent = history => Number(Object.values(today(history)).reduce((sum, [usd]) => sum + usd, 0).toFixed(6))
+
+test('what was used while the agents were untold is not counted again when they are back', () => {
+  const untold = usd => session(usd, [], { failed: 'agent.list' })
+  const long = [session(10, [run('a', 5)]), untold(13), session(13, [run('a', 8, 70)])]
+  assert.deepEqual(today(after(...long)), { a: [5, 70], Claude: [5, 0], 'Not known': [3, 0] })
+  // Part of it was Claude's; and what follows is counted as usual.
+  assert.equal(spent(after(session(10, [run('a', 5)]), untold(13), session(13, [run('a', 6)]))), 13)
+  assert.equal(spent(after(session(10, [run('a', 5)]), untold(13), session(13, [run('a', 8)]), session(20, [run('a', 10)]))), 20)
+  // Also where the app's first look falls in the failure, and with the app opened again in between.
+  assert.equal(spent(after(untold(10), JSON.parse(JSON.stringify(session(10, [run('a', 5)]))))), 10)
+  const reopened = JSON.parse(JSON.stringify(after(untold(10), untold(12))))
+  assert.equal(spent(record(reopened, [session(12, [run('a', 8)])], NOW)), 12)
+  // Nothing from before the counting comes back with the agents.
+  const old = (usd, runs, over) => session(usd, runs, { startedAt: NOW - DAY, isPartial: true, ...over })
+  assert.equal(spent(after(old(10, [], { failed: 'agent.list' }), old(10, [run('a', 8)]))), 0)
+})
+
+test('where the folder was never told, the project is not known', () => {
+  const history = after(session(10, [], { cwd: undefined, failed: 'session.root' }))
+  assert.deepEqual(summaryOf(history, { period: 1, project: '' }, NOW).projects, ['Not known'])
+})
+
+test('the sequences in which the agents were counted twice', () => {
+  const r = usd => [run('r', usd)]
+  const untold = usd => session(usd, [], { failed: 'agent.list' })
+  const start = [session(1, r(0.5)), untold(5), untold(6)]
+  assert.equal(spent(after(...start, session(6, r(4)))), 6)
+  assert.equal(spent(after(...start, session(6, r(4)), session(12, r(4)))), 12)
+  assert.equal(spent(after(...start, session(12, r(4)))), 12)
+  assert.equal(spent(after(untold(5), session(5, r(4)))), 5)
+})
