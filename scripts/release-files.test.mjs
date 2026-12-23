@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { gather, latest, namesOf, PLATFORMS, updaters } from './release-files.mjs'
+import { gather, isNewer, latest, namesOf, PLATFORMS, updaters } from './release-files.mjs'
 
 const text = lines => Buffer.from(lines.join('\n')).toString('base64')
 const keyLine = id => Buffer.concat([Buffer.from('Ed'), Buffer.alloc(8, id), Buffer.alloc(32)]).toString('base64')
@@ -79,4 +79,12 @@ test('no latest.json from a signature that is missing, of another key or of anot
   sign(release, 1, '1.0.0')
   assert.throws(() => latest(release, undefined, app), /not signed as version 2\.0\.0/)
   rmSync(root, { recursive: true })
+})
+
+test('a release has to be newer than the published one, number by number', () => {
+  assert.ok(isNewer('1.1.0', 'v1.0.3'))
+  assert.ok(isNewer('1.0.10', 'v1.0.9'))
+  assert.ok(!isNewer('1.0.3', 'v1.0.3'))
+  assert.ok(!isNewer('1.0.9', 'v1.0.10'))
+  assert.throws(() => isNewer('1.1.0', 'nightly'), /nightly/)
 })

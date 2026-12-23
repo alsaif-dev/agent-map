@@ -2,6 +2,7 @@
 //   node scripts/release-files.mjs stage <platform> <bundle folder> <out folder> <commit> [version]
 //   node scripts/release-files.mjs check <downloads> <commit>     GitHub's alone, before the long build
 //   node scripts/release-files.mjs gather <downloads> <built nsis folder> <release folder> <commit>
+//   node scripts/release-files.mjs newer <published tag>    fails where this version is not newer
 //   node scripts/release-files.mjs updaters            the files of a release folder that are to be signed
 //   node scripts/release-files.mjs latest <release folder> [address the files are at]
 import { execFileSync } from 'node:child_process'
@@ -88,6 +89,15 @@ export function gather(downloads, built, release, commit, app = config()) {
 
 export const updaters = (app = config()) => Object.keys(PLATFORMS).map(platform => namesOf(platform, app)[0])
 
+/** Whether `version` is above that of the published release's tag, number by number. */
+export function isNewer(version, tag) {
+  const numbers = text => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(text)?.slice(1).map(Number)
+  const [mine, theirs] = [numbers(version), numbers(tag)]
+  if (!mine || !theirs) throw new Error(`Cannot compare versions ${version} and ${tag}`)
+  const first = mine.findIndex((number, i) => number !== theirs[i])
+  return first >= 0 && mine[first] > theirs[first]
+}
+
 /** A minisign text as Tauri hands it around, in base64: its lines. */
 const lines = text => Buffer.from(text, 'base64').toString('utf8').split(/\r?\n/)
 /** The id of the key it belongs to: the eight bytes after the algorithm's two. */
@@ -132,7 +142,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       stage(platform, bundle, out, commit, version ? { ...config(), version } : config())
     } else if (task === 'check') gather(args[0], null, null, args[1])
     else if (task === 'gather') gather(...args)
-    else if (task === 'updaters') console.log(updaters().join('\n'))
+    else if (task === 'newer') {
+      if (!isNewer(config().version, args[0])) throw new Error(`Version ${config().version} is not newer than the published ${args[0]}`)
+    } else if (task === 'updaters') console.log(updaters().join('\n'))
     else if (task === 'latest') console.log(Object.values(latest(args[0], args[1]).platforms).map(one => one.url).join('\n'))
     else throw new Error(`unknown task: ${task}`)
   } catch (error) {

@@ -60,9 +60,10 @@ so it has to be replaced by hand once.
    ```
 
    It waits for GitHub's build of exactly that commit and downloads it, checks that the version numbers
-   agree and runs all the tests, builds Windows x64, signs every system's update file and writes one
-   `latest.json`. It stops, saying why, if any system is missing. It needs `node`, `claude` and a signed-in
-   `gh` (GitHub CLI), and no uncommitted changes.
+   agree and runs all the tests, builds Windows x64 without the key, then signs every system's update file
+   and writes one `latest.json`. It stops, saying why, where the commit is not on `origin/main`, the
+   version is not newer than the latest published release, any system is missing, or the folder changes
+   while it builds. It needs `node`, `claude`, a signed-in `gh` (GitHub CLI) and no uncommitted changes.
 
    Never type the password as part of a command: PowerShell saves commands to a history file, as plain
    text.
