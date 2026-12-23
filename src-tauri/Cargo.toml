@@ -1,6 +1,6 @@
 [package]
 name = "agent-map"
-version = "1.0.1"
+version = "1.0.2"
 description = "Shows what Claude and its agents are doing, live"
 edition = "2021"
 publish = false
