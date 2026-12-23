@@ -22,7 +22,7 @@ type Agent = {
 }
 
 /** This plugin's, as .claude-plugin/plugin.json has it. */
-const VERSION = '2.5.0'
+const VERSION = '2.6.0'
 
 /**
  * How long the agent list may fail before the rest is shared without it. The last file stays meanwhile,
@@ -90,10 +90,23 @@ const partsOf = (all: NonNullable<SessionContextUsage['breakdown']>) => ({
   isOn: all.isAutoCompactEnabled,
 })
 
-/** None without an absolute Windows path: as under WSL, macOS or Linux, it would land in the project. */
+/**
+ * The home folder, by the same rule as the app's (src-tauri/src/home.rs): USERPROFILE on Windows, HOME on
+ * macOS and Linux, where a USERPROFILE is one WSL handed over. None that is not absolute for the system it
+ * is on: it would land in the project.
+ */
+const homeOf = async ($: EngineInterface) => {
+  const isWindows = (await $.env.get('OS')) === 'Windows_NT'
+  const profile = (await $.env.get('USERPROFILE')) ?? ''
+  const home = (await $.env.get('HOME')) ?? ''
+  const isUnix = !isWindows && home.startsWith('/')
+  if (isUnix) return home
+  return /^([a-z]:[\\/]|\\\\)/i.test(profile) ? profile : undefined
+}
+
 const fileOf = async ($: EngineInterface, id: string) => {
-  const home = (await $.env.get('USERPROFILE')) ?? ''
-  return /^([a-z]:[\\/]|\\\\)/i.test(home) ? `${home}/.agent-map/sessions/${id}.json` : undefined
+  const home = await homeOf($)
+  return home && `${home}/.agent-map/sessions/${id}.json`
 }
 
 /** Only a file's name or Claude's own description: a command or a search may hold a secret. */

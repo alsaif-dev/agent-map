@@ -418,25 +418,44 @@ test("an agent's last numbers are kept though it leaves the list before the next
   expect(shared().agents.a1.status).toBe('completed')
 })
 
-for (const home of [undefined, '', '/home/me', '/mnt/c/Users/me', 'me', '\\me', 'C:me']) {
-  test(`writes and removes nothing where USERPROFILE is ${JSON.stringify(home)}`, async ($, on) => {
-    const env: Record<string, string> = home === undefined ? {} : { USERPROFILE: home }
+/** Environments, and the folder written under; none where nothing is absolute for that system. */
+const HOMES: [Record<string, string>, string | null][] = [
+  [{ OS: 'Windows_NT', USERPROFILE: 'C:/home' }, 'C:/home'],
+  [{ USERPROFILE: '\\\\server\\users\\me' }, '\\\\server\\users\\me'],
+  // Git Bash hands programs a Windows HOME.
+  [{ OS: 'Windows_NT', USERPROFILE: 'C:/home', HOME: 'C:/other' }, 'C:/home'],
+  [{ OS: 'Windows_NT', USERPROFILE: 'C:/home', HOME: '/home/me' }, 'C:/home'],
+  // macOS and Linux.
+  [{ HOME: '/Users/me' }, '/Users/me'],
+  // WSL may be handed Windows' USERPROFILE as it is: in Linux that is no absolute path.
+  [{ HOME: '/home/me', USERPROFILE: 'C:\\Users\\me' }, '/home/me'],
+  [{ HOME: '/home/me', USERPROFILE: '/mnt/c/Users/me' }, '/home/me'],
+  [{}, null],
+  [{ USERPROFILE: '' }, null],
+  [{ USERPROFILE: '/home/me' }, null],
+  [{ USERPROFILE: 'me' }, null],
+  [{ USERPROFILE: '\\me' }, null],
+  [{ USERPROFILE: 'C:me' }, null],
+  [{ HOME: '' }, null],
+  [{ HOME: 'me' }, null],
+  [{ HOME: 'C:/home' }, null],
+  [{ OS: 'Windows_NT', HOME: '/home/me' }, null],
+]
+
+for (const [env, home] of HOMES) {
+  test(`writes ${home === null ? 'and removes nothing' : `under ${home}`} with ${JSON.stringify(env)}`, async ($, on) => {
     const { clock, files, removed } = engine(on, () => [agent({})], undefined, undefined, env)
     await $.session.start(START)
     await $.prompt.submit({ text: 'private', wait: true, origin: { kind: 'sdk' } })
     await clock.advance(10_000)
+    const written = [...files.keys()]
     await $.session.end({ reason: 'other', sessionId: 's-1', resume: { id: 's-1' } })
-    expect(files.size).toBe(0)
-    expect(removed).toEqual([])
+    expect(written.length).toBe(home === null ? 0 : 1)
+    // The test's engine may resolve the path against its own drive.
+    if (home !== null) expect(written[0]?.endsWith(`${home.replace(/\\/g, '/')}/.agent-map/sessions/s-1.json`)).toBe(true)
+    expect(removed.length).toBe(home === null ? 0 : 1)
   })
 }
-
-test('writes under an absolute Windows path, on a drive or a share', async ($, on) => {
-  const { clock, files } = engine(on, () => [], undefined, undefined, { USERPROFILE: '\\\\server\\users\\me' })
-  await $.session.start(START)
-  await clock.advance(1_000)
-  expect(files.size).toBe(1)
-})
 
 test('a failing call leaves out only what it tells, and is named without its words', async ($, on) => {
   const { clock, shared, broken } = engine(on, () => [agent({})])
@@ -445,7 +464,7 @@ test('a failing call leaves out only what it tells, and is named without its wor
   await $.turn.start({ text: 'go', turnId: 't1' })
   await clock.advance(9_000)
   expect(shared().sessionId).toBe('s-1')
-  expect(shared().version).toBe('2.5.0')
+  expect(shared().version).toBe('2.6.0')
   expect(shared().isBusy).toBe(true)
   expect(shared().failed).toBe('agent.list, session.usage, session.model, session.root')
   for (const key of ['agents', 'usage', 'model', 'cwd']) expect(key in shared()).toBe(false)

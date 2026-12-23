@@ -1,7 +1,7 @@
 // A session file as the mod writes it: register.test.ts makes it, ui/fixture.test.js reads it.
 export default {
   sessionId: 's-1',
-  version: '2.5.0',
+  version: '2.6.0',
   model: 'claude-opus-5-6',
   usage: {
     context: { window: 200000, tokens: 50000, percent: 25 },
