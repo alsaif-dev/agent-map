@@ -76,14 +76,14 @@ export function gather(downloads, built, release, commit, app = config()) {
       folder = one.folder
     }
     for (const name of namesOf(platform, app)) {
-      if (existsSync(join(folder, name))) copies.push([join(folder, name), join(release, name)])
+      if (existsSync(join(folder, name))) copies.push([join(folder, name), name])
       else wrong.push(`${platform}: ${name} is missing`)
     }
   }
   if (wrong.length) throw new Error(`The release is not whole:\n${wrong.join('\n')}`)
   if (!built) return
   mkdirSync(release, { recursive: true })
-  for (const [from, to] of copies) copyFileSync(from, to)
+  for (const [from, name] of copies) copyFileSync(from, join(release, name))
 }
 
 export const updaters = (app = config()) => Object.keys(PLATFORMS).map(platform => namesOf(platform, app)[0])
