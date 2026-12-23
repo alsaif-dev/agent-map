@@ -84,6 +84,15 @@ They are in the settings, beside the default look. Light or dark follows your sy
 
 A small plugin inside Claude Code writes one file for each open session. The app reads those files twice a second and does all the rest. The plugin shares facts and nothing else.
 
+## New in 1.1.0
+
+- **Mac:** Apple silicon and Intel, macOS 13 or later.
+- **Linux:** an AppImage for 64-bit Intel and AMD desktops.
+- **Windows 11 on ARM:** its own installer.
+- **Reporting a problem:** a [short form](https://github.com/alsaif-dev/agent-map/issues/new?template=problem.yml) that asks for what is needed to look into it.
+
+On Windows with an older version? Open the settings and click **Check for updates**.
+
 ## Install
 
 You need [Claude Code](https://claude.com/claude-code) with support for plugins that have hook modules (tested with 2.1.355), and one of these:
@@ -96,7 +105,7 @@ You need [Claude Code](https://claude.com/claude-code) with support for plugins 
 | macOS 13 or later with its updates installed, Intel | ends in `x64.dmg` |
 | Linux desktop, 64-bit Intel or AMD (glibc 2.35 or later, as in Ubuntu 22.04) | ends in `.AppImage` |
 
-The Mac, Linux and ARM versions are new and have had far less use than the one for Windows 11. If something is off, [open an issue](https://github.com/alsaif-dev/agent-map/issues). Only download Agent Map from this repository.
+The Mac, Linux and ARM versions start with 1.1.0 and have had far less use than the one for Windows 11. If something is off, [report it](https://github.com/alsaif-dev/agent-map/issues/new?template=problem.yml). Only download Agent Map from this repository.
 
 Then, on every system: press **Connect**, and restart any Claude sessions that are already open. The map fills itself.
 
@@ -172,7 +181,7 @@ No. It watches, you decide.
 It has not run yet, and nothing says which model it would use.
 
 **Why does it say "Some details can't be read"?**
-Your Claude Code version may not be supported yet. The map shows what it can read. Update Claude Code, and if it stays, [open an issue](https://github.com/alsaif-dev/agent-map/issues).
+Your Claude Code version may not be supported yet. The map shows what it can read. Update Claude Code, and if it stays, [report it](https://github.com/alsaif-dev/agent-map/issues/new?template=problem.yml).
 
 **Why is a session missing?**
 It was probably open before you pressed **Connect**. Restart it. A session also leaves the map when it closes, or a minute after it stops writing.
