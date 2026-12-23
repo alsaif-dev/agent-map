@@ -24,6 +24,12 @@ type Agent = {
 /** This plugin's, as .claude-plugin/plugin.json has it. */
 const VERSION = '2.5.0'
 
+/**
+ * How long the agent list may fail before the rest is shared without it. The last file stays meanwhile,
+ * so this and the five seconds between writes stay under the app's 15 (STALE_MS, src-tauri/src/sessions.rs).
+ */
+const UNLISTED_MS = 8_000
+
 /** The statuses of an agent that has not ended. */
 const ACTIVE = ['pending', 'running', 'waiting', 'idle']
 
@@ -57,6 +63,8 @@ let endedId = ''
 const MAX_RESULTS = 60
 /** The context by category as last taken, for which session and from what. */
 let taken: { of: unknown; tokens?: number; model: string; at: number; breakdown?: ReturnType<typeof partsOf>; isBroken?: boolean }
+/** Since when the agent list has failed each time, and in which session. */
+let unlisted: { of: unknown; since: number } | undefined
 let written = ''
 let writtenAt = 0
 
@@ -183,6 +191,12 @@ async function share($: EngineInterface) {
   const used = await tried('session.usage', () => $.session.usage())
   if (mine !== facts) return
   if (used) facts.isPartial ??= (used.cost?.usd ?? 0) > 0
+  if (list) unlisted = undefined
+  else {
+    if (unlisted?.of !== mine) unlisted = { of: mine, since: now }
+    // A file without the agents would empty the map and count their usage as nobody's.
+    if (now - unlisted.since < UNLISTED_MS) return
+  }
   const model = await tried('session.model', () => $.session.model())
   // The project's folder: the working one moves with each cd.
   const root = await tried('session.root', () => $.session.root())

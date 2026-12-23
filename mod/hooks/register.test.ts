@@ -442,12 +442,11 @@ test('a failing call leaves out only what it tells, and is named without its wor
   broken.add('agent.list').add('session.usage').add('session.model').add('session.root')
   await $.session.start(START)
   await $.turn.start({ text: 'go', turnId: 't1' })
-  await clock.advance(1_000)
+  await clock.advance(9_000)
   expect(shared().sessionId).toBe('s-1')
   expect(shared().version).toBe('2.5.0')
   expect(shared().isBusy).toBe(true)
   expect(shared().failed).toBe('agent.list, session.usage, session.model, session.root')
-  expect(shared().updatedAt).toBe(1_000)
   for (const key of ['agents', 'usage', 'model', 'cwd']) expect(key in shared()).toBe(false)
   // Unknown, not 'no'.
   expect(shared().isPartial).toBe(null)
@@ -462,7 +461,7 @@ test('a failing call leaves out only what it tells, and is named without its wor
 
   // What was told before stays, and an agent not listed this time has not ended.
   broken.add('agent.list').add('session.root')
-  await clock.advance(1_000)
+  await clock.advance(9_000)
   expect(shared().failed).toBe('agent.list, session.root')
   expect(shared().cwd).toBe('C:/work/shop')
   expect('agents' in shared()).toBe(false)
@@ -494,4 +493,33 @@ test('the file is as the app reads it', async ($, on) => {
   expect(file).toEqual(fixture)
   held.forEach(done => done())
   await running
+})
+
+test('a brief failure to list the agents writes nothing, and a long one shares the rest in time', async ($, on) => {
+  const { clock, shared, broken, window } = engine(on, () => [agent({})])
+  await $.session.start(START)
+  await clock.advance(4_000)
+  const last = shared().updatedAt
+  broken.add('agent.list')
+  window.tokens = 60_000
+  await clock.advance(8_000)
+  expect(shared().updatedAt).toBe(last)
+  expect(shared().agents.a1.status).toBe('running')
+  expect('failed' in shared()).toBe(false)
+
+  await clock.advance(1_000)
+  expect('agents' in shared()).toBe(false)
+  expect(shared().failed).toBe('agent.list')
+  // The app calls a session stale after 15 seconds without a write (src-tauri/src/sessions.rs).
+  expect(shared().updatedAt - last < 15_000).toBe(true)
+
+  // Failures with a success between them are each brief.
+  for (let i = 0; i < 3; i++) {
+    broken.clear()
+    await clock.advance(1_000)
+    expect(shared().agents.a1.status).toBe('running')
+    broken.add('agent.list')
+    await clock.advance(7_000)
+    expect('failed' in shared()).toBe(false)
+  }
 })
