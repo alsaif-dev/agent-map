@@ -21,6 +21,7 @@ import {
 } from './model.js'
 import { initPalettes } from './palettes.js'
 import { drawPlugins, initPlugins } from './plugins.js'
+import { words } from './system.js'
 import { initUpdates } from './update.js'
 
 const { invoke, Channel } = window.__TAURI__.core
@@ -638,8 +639,9 @@ async function pin(on) {
 const panel = $('#settings-panel')
 
 const startup = $('#autostart')
+$('#autostart-words').textContent = words.autostart
 
-/** Shows what Windows has, not what was asked for. */
+/** Shows what the system has, not what was asked for. */
 async function showAutostart(failed = '') {
   let error = failed
   try {

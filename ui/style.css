@@ -15,7 +15,7 @@
 }
 :root {
   color-scheme: light dark;
-  --sign: Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif;
+  --sign: Bahnschrift, 'DIN Alternate', 'Segoe UI', 'Roboto Condensed', 'Noto Sans', system-ui, sans-serif;
   font: 14px/1.45 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   color: var(--ink);
   background: var(--ground);
@@ -94,7 +94,7 @@ button {
 }
 #sessions span {
   margin-left: 6px;
-  font: 12px 'Segoe UI', sans-serif;
+  font: 12px 'Segoe UI', system-ui, sans-serif;
   color: var(--soft);
 }
 /* A sidebar name can be long: it is cut, and the tooltip has all of it. */
@@ -770,7 +770,7 @@ html.is-mini {
   flex: none;
   max-width: 65%;
   text-align: end;
-  font: 13px/1.45 'Segoe UI', sans-serif;
+  font: 13px/1.45 'Segoe UI', system-ui, sans-serif;
   color: var(--soft);
   font-variant-numeric: tabular-nums;
 }
@@ -1149,7 +1149,7 @@ html.is-mini {
 .claude pre {
   margin: 0 0 6px;
   padding: 6px 8px;
-  font: 12px/1.5 Consolas, monospace;
+  font: 12px/1.5 Consolas, Menlo, 'DejaVu Sans Mono', monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: all;

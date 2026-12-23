@@ -1,6 +1,8 @@
 // The connection to Claude Code, in words and buttons. Drawn in the settings and, where there is
 // nothing to show and no connection, under the notice.
 
+import { words as system } from './system.js'
+
 const { invoke } = window.__TAURI__.core
 
 /** What Rust last told, none before the first look. */
@@ -41,7 +43,7 @@ function said() {
   const useOurs = ["Use this app's copy", () => change('claude_connect', 'Connecting…', CONNECTED)]
   const disconnect = ['Disconnect', () => change('claude_disconnect', 'Disconnecting…', 'Disconnected.')]
   if (state === 'notFound') {
-    const words = 'Claude Code was not found on this PC. If it is not installed yet, install it and try again. If it is, run these two commands in a terminal:'
+    const words = `Claude Code was not found on this ${system.computer}. If it is not installed yet, install it and try again. If it is, run these two commands in a terminal:`
     return { words, buttons: [again], own }
   }
   // A marketplace can be left where removing it failed, and Disconnect is how to try that again.
