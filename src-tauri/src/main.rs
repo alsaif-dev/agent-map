@@ -13,10 +13,16 @@ use tauri::Manager;
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
 
+/// Off the thread that draws the window: a disk may take long to answer.
 #[tauri::command]
-fn sessions(reader: tauri::State<'_, Mutex<Reader>>) -> Result<Vec<View>, String> {
-    let mut reader = reader.lock().map_err(|e| e.to_string())?;
-    reader.read(sessions::now_ms()).map_err(|e| e.to_string())
+async fn sessions(app: tauri::AppHandle) -> Result<Vec<View>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let reader = app.state::<Mutex<Reader>>();
+        let mut reader = reader.lock().map_err(|e| e.to_string())?;
+        reader.read(sessions::now_ms()).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Keeps the window over those of other apps, or lets it go behind them again.
@@ -56,8 +62,6 @@ fn ticks(app: tauri::AppHandle, channel: tauri::ipc::Channel<bool>) {
                 .is_some_and(|window| window.is_minimized().unwrap_or(false))
         };
         while channel.send(is_minimized()).is_ok() {
-            // What could not be written yet is written when it may be.
-            write_history(&app, history::Store::flush_due);
             std::thread::sleep(Duration::from_millis(500));
         }
     });
@@ -80,12 +84,8 @@ fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-fn write_history(app: &tauri::AppHandle, write: fn(&mut history::Store) -> std::io::Result<()>) {
-    let store = app.state::<Mutex<history::Store>>();
-    let Ok(mut store) = store.lock() else {
-        return;
-    };
-    if let Err(error) = write(&mut store) {
+fn write_history(app: &tauri::AppHandle, write: fn(&history::Store) -> std::io::Result<()>) {
+    if let Err(error) = write(&app.state::<history::Store>()) {
         eprintln!("could not write the history: {error}");
     }
 }
@@ -142,11 +142,17 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Mutex::new(reader))
-        .manage(Mutex::new(history::Store::new(home.join(".agent-map"))))
+        .manage(history::Store::new(home.join(".agent-map")))
         .manage(Mutex::new(mini::Spot::default()))
         .manage(update::Updates::default())
         .setup(|app| {
             keep_autostart(app.handle());
+            // A thread of its own, so that a disk that hangs holds up nothing else.
+            let app = app.handle().clone();
+            std::thread::spawn(move || loop {
+                write_history(&app, history::Store::flush_due);
+                std::thread::sleep(Duration::from_millis(500));
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

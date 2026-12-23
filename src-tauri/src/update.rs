@@ -141,12 +141,10 @@ async fn fetch<R: Runtime>(
 /// Saves the history and then launches the installer, which where it starts ends the app at once, with
 /// nothing run on the way out. Where it does not start, the app carries on and says so.
 fn hand_over(
-    store: &Mutex<history::Store>,
+    store: &history::Store,
     launch: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), Failure> {
     store
-        .lock()
-        .map_err(|e| Failure::new("install", e))?
         .flush()
         .map_err(|e| Failure::new("install", format!("could not save the usage history: {e}")))?;
     launch().map_err(|e| Failure::new("install", e))
@@ -194,7 +192,7 @@ pub async fn update_install(
         total: Some(bytes.len() as u64),
         is_installing: true,
     });
-    hand_over(&app.state::<Mutex<history::Store>>(), || {
+    hand_over(&app.state::<history::Store>(), || {
         update.install(bytes).map_err(|error| error.to_string())
     })
 }
@@ -346,10 +344,11 @@ mod tests {
     fn saves_the_history_before_the_installer_starts_and_tells_when_it_does_not() {
         let folder = std::env::temp_dir().join(format!("agent-map-update-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
-        let store = Mutex::new(history::Store::new(folder.clone()));
+        let store = history::Store::new(folder.clone());
         // The second is not written yet: at least ten seconds lie between two writes.
         for text in ["first", "last"] {
-            store.lock().unwrap().keep(text.into()).unwrap();
+            store.keep(text.into());
+            store.flush_due().unwrap();
         }
         let failed = hand_over(&store, || {
             let saved = std::fs::read_to_string(folder.join("history.json")).unwrap();

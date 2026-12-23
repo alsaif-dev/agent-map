@@ -50,6 +50,7 @@
             <p class="task"></p>
             <p class="action"></p>
           </div>
+          <p class="partial" hidden>Some details can't be read. Your Claude Code version may not be supported.</p>
         </section>
         <div id="groups"></div>
       </main>
@@ -110,6 +111,10 @@
           <span>Themes</span>
           <span class="current"><span class="swatch" aria-hidden="true"><i></i><i></i><i></i></span><span class="name"></span></span>
         </button>
+        <button type="button" class="plain" id="plugins-open" hidden>
+          <span>Plugin agents</span>
+          <span class="current"></span>
+        </button>
         <fieldset class="options" id="notifications">
           <legend>Notifications</legend>
           <label><input type="checkbox" value="needs" />Claude or an agent needs you</label>
@@ -147,10 +152,18 @@
       </div>
       <div id="settings-themes" hidden>
         <div class="top">
-          <button type="button" class="plain" id="themes-back"><span aria-hidden="true">&larr;</span> Back</button>
+          <button type="button" class="plain back" id="themes-back"><span aria-hidden="true">&larr;</span> Back</button>
           <h2 id="themes-title">Themes</h2>
         </div>
         <fieldset class="themes" aria-labelledby="themes-title"></fieldset>
+      </div>
+      <div id="settings-plugins" hidden>
+        <div class="top">
+          <button type="button" class="plain back"><span aria-hidden="true">&larr;</span> Back</button>
+          <h2 id="plugins-title">Plugin agents</h2>
+        </div>
+        <p class="hint">Ticked plugins' agents are shown on the map.</p>
+        <fieldset class="options" aria-labelledby="plugins-title"></fieldset>
       </div>
     </div>
   </body>

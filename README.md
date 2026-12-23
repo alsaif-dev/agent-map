@@ -48,7 +48,7 @@ At the bottom is Claude's context, what fills it and where it compacts, beside y
   <img src="docs/agent.png" width="880" alt="Click an agent: what it is for, the task it is on and for how long, what it is doing, how full its context is, and its finished tasks with what it reported back.">
 </p>
 
-Your own agents are read from `.claude/agents`, so a new one shows up by itself. Built-in and plugin agents appear once a session has offered them.
+Your own agents are read from `.claude/agents`, so a new one shows up by itself. Built-in and plugin agents appear once a session has offered them, and the settings let you pick which plugins' agents to show.
 
 ## Who used what
 
@@ -86,7 +86,7 @@ A small plugin inside Claude Code writes one file for each open session. The app
 
 ## Install
 
-You need Windows 11 and [Claude Code](https://claude.com/claude-code) with support for plugins that have hook modules (tested with 2.1.351).
+You need Windows 11 and [Claude Code](https://claude.com/claude-code) with support for plugins that have hook modules (tested with 2.1.355).
 
 1. Download the file ending in `-setup.exe` from the [latest release](https://github.com/alsaif-dev/agent-map/releases/latest) and run it. It needs no administrator rights.
 2. Open Agent Map and press **Connect**.
@@ -96,7 +96,7 @@ That was it. The map fills itself.
 
 Windows may warn about an unknown publisher, because the installer has no Windows certificate. If you trust it, choose **More info**, then **Run anyway**. Only download Agent Map from this repository.
 
-**If the app cannot find the `claude` command**, it shows these two commands for you to run, with the right folder filled in:
+**If the app cannot find the `claude` command, or cannot check the connection**, it says why and shows these two commands for you to run, with the right folder filled in:
 
 ```
 claude plugin marketplace add "<installation folder>\claude"
@@ -116,7 +116,7 @@ claude plugin install session-panel@agent-map --scope user
 | Pin | Keeps the window over your other apps. |
 | Mini view | Makes the window small: only what is at work, who needs you, and your limits. |
 | Chart | Opens the usage history: today, 7 or 30 days, for all projects or one. |
-| Gear | Opens the settings: light or dark, themes, notifications, the connection, **Start with Windows**, updates and **Delete saved data**. |
+| Gear | Opens the settings: light or dark, themes, plugin agents, notifications, the connection, **Start with Windows**, updates and **Delete saved data**. |
 | Any agent | Opens what it is for, its tasks and what it reported back. |
 
 ## FAQ
@@ -133,11 +133,14 @@ No. It watches, you decide.
 **Why does an agent show no model?**
 It has not run yet, and nothing says which model it would use.
 
+**Why does it say "Some details can't be read"?**
+Your Claude Code version may not be supported yet. The map shows what it can read. Update Claude Code, and if it stays, [open an issue](https://github.com/alsaif-dev/agent-map/issues).
+
 **Why is a session missing?**
 It was probably open before you pressed **Connect**. Restart it. A session also leaves the map when it closes, or a minute after it stops writing.
 
 **Does it work on Mac, Linux or WSL?**
-No, only with Claude Code on Windows.
+Not yet, only with Claude Code on Windows. Mac and Linux versions are being worked on.
 
 **Why a metro map?**
 Everyone is underground, and you want to know which line is late.

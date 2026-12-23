@@ -21,11 +21,22 @@ type Agent = {
   used: { input: number; cached: number; output: number; usd: number }
 }
 
+/** This plugin's, as .claude-plugin/plugin.json has it. */
+const VERSION = '2.5.0'
+
+/**
+ * How long the agent list may fail before the rest is shared without it. The last file stays meanwhile,
+ * so this and the five seconds between writes stay under the app's 15 (STALE_MS, src-tauri/src/sessions.rs).
+ */
+const UNLISTED_MS = 8_000
+
 /** The statuses of an agent that has not ended. */
 const ACTIVE = ['pending', 'running', 'waiting', 'idle']
 
 const fresh = () => ({
   startedAt: 0,
+  /** The project's folder, as last told. */
+  cwd: undefined as string | undefined,
   task: '',
   /** Whether Claude has the turn; null until a turn is heard of. */
   isBusy: null as boolean | null,
@@ -51,7 +62,9 @@ let endedId = ''
 /** Results kept: the file is written whole each time. */
 const MAX_RESULTS = 60
 /** The context by category as last taken, for which session and from what. */
-let taken: { of: unknown; tokens?: number; model: string; at: number; breakdown?: ReturnType<typeof partsOf> }
+let taken: { of: unknown; tokens?: number; model: string; at: number; breakdown?: ReturnType<typeof partsOf>; isBroken?: boolean }
+/** Since when the agent list has failed each time, and in which session. */
+let unlisted: { of: unknown; since: number } | undefined
 let written = ''
 let writtenAt = 0
 
@@ -77,8 +90,11 @@ const partsOf = (all: NonNullable<SessionContextUsage['breakdown']>) => ({
   isOn: all.isAutoCompactEnabled,
 })
 
-const fileOf = async ($: EngineInterface, id: string) =>
-  `${await $.env.get('USERPROFILE')}/.agent-map/sessions/${id}.json`
+/** None without an absolute Windows path: as under WSL, macOS or Linux, it would land in the project. */
+const fileOf = async ($: EngineInterface, id: string) => {
+  const home = (await $.env.get('USERPROFILE')) ?? ''
+  return /^([a-z]:[\\/]|\\\\)/i.test(home) ? `${home}/.agent-map/sessions/${id}.json` : undefined
+}
 
 /** Only a file's name or Claude's own description: a command or a search may hold a secret. */
 function actionOf(tool: string, args: unknown): Action {
@@ -146,45 +162,77 @@ async function share($: EngineInterface) {
   endedId = ''
 
   const mine = facts
-  const now = await $.clock.now()
+  const failed: string[] = []
+  /** A call that fails leaves out only what it would have told, and is named. Never with its words. */
+  const tried = async <T>(name: string, call: () => Promise<T>) => {
+    try {
+      return await call()
+    } catch {
+      failed.push(name)
+      return undefined
+    }
+  }
+  const now = (await tried('clock.now', () => $.clock.now())) ?? Date.now()
   facts.startedAt ||= now
-  const list = await look($, now)
+  const list = await tried('agent.list', () => look($, now))
   // The session has ended meanwhile, so none of this is the next one's.
   if (mine !== facts) return
-  // Claude Code drops an agent from its list some time after it ends.
-  for (const one of Object.values(facts.agents)) {
-    if (ACTIVE.includes(one.status) && !list.some(({ id }) => id === one.id)) Object.assign(one, { status: 'completed', endedAt: now })
-  }
-  const past = Object.values(facts.agents).filter(one => !ACTIVE.includes(one.status) && !list.some(({ id }) => id === one.id))
-  for (const { id } of past.sort((a, b) => b.endedAt - a.endedAt).slice(MAX_RESULTS)) {
-    delete facts.results[id]
+  if (list) {
+    // Claude Code drops an agent from its list some time after it ends.
+    for (const one of Object.values(facts.agents)) {
+      if (ACTIVE.includes(one.status) && !list.some(({ id }) => id === one.id)) Object.assign(one, { status: 'completed', endedAt: now })
+    }
+    const past = Object.values(facts.agents).filter(one => !ACTIVE.includes(one.status) && !list.some(({ id }) => id === one.id))
+    for (const { id } of past.sort((a, b) => b.endedAt - a.endedAt).slice(MAX_RESULTS)) {
+      delete facts.results[id]
+    }
   }
 
-  const { context, rateLimits, cost } = await $.session.usage()
+  const used = await tried('session.usage', () => $.session.usage())
   if (mine !== facts) return
-  facts.isPartial ??= (cost?.usd ?? 0) > 0
-  const model = await $.session.model()
+  if (used) facts.isPartial ??= (used.cost?.usd ?? 0) > 0
+  if (list) unlisted = undefined
+  else {
+    if (unlisted?.of !== mine) unlisted = { of: mine, since: now }
+    // A file without the agents would empty the map and count their usage as nobody's.
+    if (now - unlisted.since < UNLISTED_MS) return
+  }
+  const model = await tried('session.model', () => $.session.model())
+  // The project's folder: the working one moves with each cd.
+  const root = await tried('session.root', () => $.session.root())
+  if (mine !== facts) return
+  facts.cwd = root ?? facts.cwd
   // It changes with the conversation and the model, and the person may move the compact point at any time.
   const isNew = taken?.of !== mine
-  if (isNew || taken.tokens !== context.tokens || taken.model !== model || now - taken.at >= 30_000) {
-    const ask = { of: mine, tokens: context.tokens, model, at: now, breakdown: isNew ? undefined : taken.breakdown }
+  const tokens = used?.context.tokens
+  if (used && (isNew || taken.tokens !== tokens || taken.model !== (model ?? '') || now - taken.at >= 30_000)) {
+    const ask: typeof taken = { of: mine, tokens, model: model ?? '', at: now, breakdown: isNew ? undefined : taken.breakdown }
     taken = ask
     try {
       // Never 'full', which sends requests.
       const { breakdown } = (await $.session.usage({ breakdown: 'summary' })).context
       if (breakdown) ask.breakdown = partsOf(breakdown)
     } catch {
-      // The rest is still shared.
+      ask.isBroken = true
     }
     if (mine !== facts) return
   }
-  const usage = { context, rateLimits, usd: cost?.usd ?? 0, breakdown: taken.breakdown }
-  // The project's folder: the working one moves with each cd.
-  const text = JSON.stringify({ sessionId, cwd: await $.session.root(), model, usage, ...facts })
+  if (taken?.of === mine && taken.isBroken) failed.push('session.usage.breakdown')
+  const usage = used && { context: used.context, rateLimits: used.rateLimits, usd: used.cost?.usd ?? 0, breakdown: taken.breakdown }
+  // What is left out is untold.
+  const text = JSON.stringify({
+    sessionId,
+    version: VERSION,
+    model,
+    usage,
+    ...facts,
+    agents: list ? facts.agents : undefined,
+    failed: failed.join(', ') || undefined,
+  })
   // Every five seconds even with nothing new, so the app knows the session is there.
   if (text === written && now - writtenAt < 5000) return
   const file = await fileOf($, sessionId)
-  if (mine !== facts) return
+  if (!file || mine !== facts) return
   await $.fs.write(file, `${text.slice(0, -1)},"updatedAt":${now}}`)
   written = text
   writtenAt = now
@@ -202,7 +250,11 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     endedId = e.sessionId
     facts = fresh()
-    await $.fs.remove(await fileOf($, e.sessionId)).catch(() => {})
+    await fileOf($, e.sessionId)
+      .then(async file => {
+        if (file) await $.fs.remove(file)
+      })
+      .catch(() => {})
     return next(e)
   })
 

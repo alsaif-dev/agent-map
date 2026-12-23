@@ -5,7 +5,11 @@ use std::{
     fs,
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -22,6 +26,8 @@ const MAX_BYTES: u64 = 4_000_000;
 const SEARCH_MS: u64 = 10_000;
 /// Title lines are short: a longer line of a transcript is passed over.
 const MAX_LINE: usize = 64 * 1024;
+/// How long a look waits for what is read apart from it. A read that takes longer is in a later one.
+const WAIT: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,6 +60,9 @@ pub struct View {
     /// where another open session's folder has the same name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// It has no project folder, and its transcript has not been read through for its name yet.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_unnamed: bool,
 }
 
 pub struct Reader {
@@ -64,7 +73,53 @@ pub struct Reader {
     /// Claude Code's transcripts, a folder a project.
     projects: PathBuf,
     /// By session id.
-    titles: HashMap<String, Title>,
+    titles: HashMap<String, Apart<Title, Option<String>>>,
+    /// By folder of agent files. A project may be on a share that does not answer.
+    folders: HashMap<PathBuf, Apart<(), HashMap<String, Settings>>>,
+    /// How such a folder is read; tests stand in one that hangs.
+    settings: fn(&Path) -> HashMap<String, Settings>,
+    wait: Duration,
+}
+
+/// Read on a thread of its own, so that a slow disk holds up nothing else, and never twice at once. What
+/// it last came to stands in meanwhile. `S` is what the reading keeps from one time to the next.
+#[derive(Default)]
+struct Apart<S, T> {
+    state: Arc<Mutex<S>>,
+    /// None until a read has ended.
+    last: Arc<Mutex<Option<T>>>,
+    is_busy: Arc<AtomicBool>,
+}
+
+impl<S: Send + 'static, T: Clone + Send + 'static> Apart<S, T> {
+    /// Starts a read, unless one is under way. What it gives hears of its end.
+    fn start(&self, read: impl FnOnce(&mut S) -> T + Send + 'static) -> Option<mpsc::Receiver<()>> {
+        if self.is_busy.swap(true, Ordering::SeqCst) {
+            return None;
+        }
+        let (state, last, is_busy) = (self.state.clone(), self.last.clone(), self.is_busy.clone());
+        let (done, heard) = mpsc::channel();
+        // Of the runtime's own threads, which are used again.
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Ok(mut state) = state.lock() {
+                let result = read(&mut state);
+                if let Ok(mut last) = last.lock() {
+                    *last = Some(result);
+                }
+            }
+            is_busy.store(false, Ordering::SeqCst);
+            let _ = done.send(());
+        });
+        Some(heard)
+    }
+
+    fn last(&self) -> Option<T> {
+        self.last.lock().ok()?.clone()
+    }
+
+    fn is_busy(&self) -> bool {
+        self.is_busy.load(Ordering::SeqCst)
+    }
 }
 
 /// What has been read of one transcript.
@@ -182,7 +237,7 @@ fn is_id(id: &str) -> bool {
 
 impl Reader {
     pub fn new(folder: PathBuf, agents: PathBuf, projects: PathBuf) -> Self {
-        Self { folder, agents, projects, last: HashMap::new(), titles: HashMap::new() }
+        Self { folder, agents, projects, last: HashMap::new(), titles: HashMap::new(), folders: HashMap::new(), settings: settings_in, wait: WAIT }
     }
 
     pub fn read(&mut self, now: u64) -> io::Result<Vec<View>> {
@@ -218,7 +273,6 @@ impl Reader {
         }
         self.last = seen;
 
-        let own = settings_in(&self.agents);
         let open: Vec<(&Session, &str)> = self
             .last
             .values()
@@ -229,25 +283,56 @@ impl Reader {
         for key in open.iter().filter_map(|(_, cwd)| folder_key(cwd)) {
             *named.entry(key).or_default() += 1;
         }
+        let project = |cwd: &str| (!cwd.is_empty()).then(|| Path::new(cwd).join(".claude/agents"));
+        let is_titled = |session: &Session, cwd: &str| {
+            let is_shared = folder_key(cwd).is_some_and(|key| named[&key] > 1);
+            (is_scratch(cwd) || is_shared) && is_id(&session.session_id)
+        };
+
+        let mut heard = Vec::new();
+        let mut wanted: Vec<PathBuf> = open.iter().filter_map(|(_, cwd)| project(cwd)).collect();
+        wanted.push(self.agents.clone());
+        wanted.sort();
+        wanted.dedup();
+        for folder in &wanted {
+            let (read, path) = (self.settings, folder.clone());
+            heard.extend(self.folders.entry(folder.clone()).or_default().start(move |_| read(&path)));
+        }
+        for (session, cwd) in &open {
+            if is_titled(session, cwd) {
+                let (projects, id) = (self.projects.clone(), session.session_id.clone());
+                let title = self.titles.entry(id.clone()).or_default();
+                heard.extend(title.start(move |title| title.look(&projects, &id, now)));
+            }
+        }
+        // What answers, as a local disk does, is in this look.
+        let until = Instant::now() + self.wait;
+        for one in heard {
+            let _ = one.recv_timeout(until.saturating_duration_since(Instant::now()));
+        }
+
+        let read_of = |folder: &PathBuf| self.folders.get(folder).and_then(Apart::last).unwrap_or_default();
         let mut views: Vec<View> = open
-            .into_iter()
-            .map(|(session, cwd)| {
+            .iter()
+            .map(|&(session, cwd)| {
                 // A project's agent stands in for the person's of its name.
-                let mut settings = own.clone();
-                if !cwd.is_empty() {
-                    settings.extend(settings_in(&Path::new(cwd).join(".claude/agents")));
+                let mut settings = read_of(&self.agents);
+                if let Some(folder) = project(cwd) {
+                    settings.extend(read_of(&folder));
                 }
-                let id = &session.session_id;
-                let is_shared = folder_key(cwd).is_some_and(|key| named[&key] > 1);
-                let title = if (is_scratch(cwd) || is_shared) && is_id(id) {
-                    self.titles.entry(id.clone()).or_default().look(&self.projects, id, now)
-                } else {
-                    None
-                };
-                View { is_stale: now.saturating_sub(session.updated_at) > STALE_MS, settings, title, session: session.clone() }
+                let title = is_titled(session, cwd).then(|| self.titles.get(&session.session_id).and_then(Apart::last));
+                View {
+                    is_stale: now.saturating_sub(session.updated_at) > STALE_MS,
+                    settings,
+                    is_unnamed: is_scratch(cwd) && matches!(title, Some(None)),
+                    title: title.flatten().flatten(),
+                    session: session.clone(),
+                }
             })
             .collect();
-        self.titles.retain(|id, _| views.iter().any(|view| &view.session.session_id == id));
+        // One still being read is kept, so that no second read of it starts.
+        self.folders.retain(|folder, one| one.is_busy() || wanted.contains(folder));
+        self.titles.retain(|id, one| one.is_busy() || views.iter().any(|view| &view.session.session_id == id));
         views.sort_by(|a, b| {
             (a.session.started_at, &a.session.session_id).cmp(&(b.session.started_at, &b.session.session_id))
         });
@@ -331,6 +416,10 @@ pub fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        sync::atomic::{AtomicUsize, Ordering},
+        time::{Duration, Instant},
+    };
 
     fn folder(name: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!("agent-map-{name}-{}", std::process::id()));
@@ -368,6 +457,50 @@ mod tests {
         assert_eq!(settings["builder"], Settings { model: "sonnet".into(), effort: "high".into(), description: "".into() });
         assert_eq!(settings["plain"], Settings { model: "".into(), effort: "".into(), description: "Does this".into() });
         fs::remove_dir_all(path).unwrap();
+    }
+
+    static HUNG_READS: AtomicUsize = AtomicUsize::new(0);
+
+    /// As a folder on a share that does not answer.
+    fn hanging(folder: &Path) -> HashMap<String, Settings> {
+        if folder.to_string_lossy().contains("hung") {
+            HUNG_READS.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(3_000));
+        }
+        settings_in(folder)
+    }
+
+    #[test]
+    fn a_project_that_does_not_answer_holds_up_no_other() {
+        let root = folder("hangs");
+        let sessions = root.join("sessions");
+        fs::create_dir_all(&sessions).unwrap();
+        for (id, name) in [("a", "hung"), ("b", "fine")] {
+            let agents = root.join(name).join(".claude/agents");
+            fs::create_dir_all(&agents).unwrap();
+            fs::write(agents.join("x.md"), format!("---\nname: of-{name}\n---")).unwrap();
+            let session = serde_json::json!({ "sessionId": id, "startedAt": 1, "updatedAt": 1_000, "cwd": root.join(name) });
+            fs::write(sessions.join(format!("{id}.json")), session.to_string()).unwrap();
+        }
+        let mut reader = Reader::new(sessions, PathBuf::new(), PathBuf::new());
+        reader.settings = hanging;
+        reader.wait = Duration::from_millis(500);
+
+        let begun = Instant::now();
+        let views = reader.read(1_000).unwrap();
+        assert!(views[1].settings.contains_key("of-fine") && views[0].settings.is_empty());
+        for _ in 0..5 {
+            assert_eq!(reader.read(1_000).unwrap().len(), 2);
+        }
+        assert!(begun.elapsed() < Duration::from_millis(2_000), "{:?}", begun.elapsed());
+        // Never a second read of a folder while one is under way.
+        assert_eq!(HUNG_READS.load(Ordering::SeqCst), 1);
+
+        // What it came to is kept while the next read is under way.
+        std::thread::sleep(Duration::from_millis(3_000));
+        assert!(reader.read(1_000).unwrap()[0].settings.contains_key("of-hung"));
+        assert!(reader.read(1_000).unwrap()[0].settings.contains_key("of-hung"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -442,7 +575,9 @@ mod tests {
         fs::write(sessions.join("a.json"), session.to_string()).unwrap();
         let transcript = project.join("abc-1.jsonl");
         fs::write(&transcript, text).unwrap();
-        let reader = Reader::new(sessions, PathBuf::new(), root.join("projects"));
+        let mut reader = Reader::new(sessions, PathBuf::new(), root.join("projects"));
+        // Waited for however busy the PC is.
+        reader.wait = Duration::from_secs(10);
         (root, transcript, reader)
     }
 
@@ -462,6 +597,24 @@ mod tests {
     }
 
     const AI: &str = "{\"type\":\"ai-title\",\"aiTitle\":\"Guessed\"}\n";
+
+    #[test]
+    fn a_transcript_still_being_read_holds_up_nothing_and_says_so() {
+        let (root, _, mut reader) = titled("slow", "abc-1", SCRATCH, custom("Named").as_bytes());
+        // As long as the lock is held, so long the read takes.
+        let state = reader.titles.entry("abc-1".into()).or_default().state.clone();
+        let reading = state.lock().unwrap();
+        reader.wait = Duration::from_millis(50);
+        let views = reader.read(1_000).unwrap();
+        assert!(views[0].is_unnamed && views[0].title.is_none());
+        drop(reading);
+        reader.wait = Duration::from_secs(10);
+        std::thread::sleep(Duration::from_millis(200));
+        let views = reader.read(1_000).unwrap();
+        assert!(!views[0].is_unnamed);
+        assert_eq!(views[0].title.as_deref(), Some("Named"));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn the_last_title_wins_and_an_appended_one_is_picked_up() {

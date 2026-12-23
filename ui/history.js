@@ -2,7 +2,7 @@
 // Kept are only days, project and agent names, ids and numbers. `usd` is the estimated price, which
 // is what shares are told by; it is never shown.
 
-import { isShown, nameOf, projectName } from './model.js'
+import { isShown, isUntold, nameOf, projectName } from './model.js'
 
 const DAY = 86_400_000
 const KEPT_DAYS = 366
@@ -58,6 +58,7 @@ function lookAt(session, before, now, added) {
   // What earlier counts of agents came to, which stays theirs.
   let past = was.past ?? 0
   const runs = { ...was.runs }
+  const grown = []
   for (const run of session.runs) {
     const usd = run.used?.usd ?? 0
     const tokens = run.tokens ?? 0
@@ -67,23 +68,32 @@ function lookAt(session, before, now, added) {
       seenUsd = 0
     }
     // Tokens shrink when an agent's context is compacted, which is no new start.
-    add(whoIs(run.kind), usd - seenUsd, Math.max(0, tokens - seenTokens))
+    grown.push({ who: whoIs(run.kind), usd: usd - seenUsd, tokens: Math.max(0, tokens - seenTokens) })
     runs[run.id] = [Math.max(usd, seenUsd), Math.max(tokens, seenTokens), Math.max(startedAt, seenStart)]
   }
+  // What was counted while the agents were untold ('Not known') may hold theirs: now that they are told,
+  // that much of theirs is not counted again.
+  const untold = isUntold(session)
+  const theirs = grown.reduce((sum, one) => sum + Math.max(0, one.usd), 0)
+  const again = untold ? 0 : Math.min(was.unsure ?? 0, theirs)
+  for (const { who, usd, tokens } of grown) add(who, again ? usd * (1 - again / theirs) : usd, tokens)
+  const counted = was.own - again
   // Claude's is what the agents did not use. Their price and the total are not read at one moment, so
   // only what goes beyond the most counted so far is new.
   const rest = total - past - Object.values(runs).reduce((sum, [usd]) => sum + usd, 0)
   // Of a partial one never seen, the rest may be from long ago.
   // `before.startedAt` is the newest start seen: another one than that has not been followed.
-  const isUnfollowed = session.isPartial && startedAt !== before?.startedAt
-  if (before || !session.isPartial) add(isUnfollowed ? UNKNOWN : CLAUDE, rest - was.own)
-  return { at: now, startedAt: Math.max(startedAt, was.startedAt ?? 0), total, own: Math.max(was.own, rest), past, runs }
+  const isUnfollowed = untold || (session.isPartial && startedAt !== before?.startedAt)
+  if (before || !session.isPartial) add(isUnfollowed ? UNKNOWN : CLAUDE, rest - counted)
+  const most = Math.max(counted, rest)
+  const unsure = untold ? (was.unsure ?? 0) + most - counted : 0
+  return { at: now, startedAt: Math.max(startedAt, was.startedAt ?? 0), total, own: most, past, runs, ...(unsure > SLACK && { unsure }) }
 }
 
 const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isSum = value => Number.isFinite(value) && value >= 0
 const isSeenRun = run => Array.isArray(run) && run.length === 3 && run.every(isSum)
-const isSeen = one => isObject(one) && [one.at, one.startedAt, one.total, one.own, one.past ?? 0].every(Number.isFinite) && isObject(one.runs)
+const isSeen = one => isObject(one) && [one.at, one.startedAt, one.total, one.own, one.past ?? 0, one.unsure ?? 0].every(Number.isFinite) && isObject(one.runs)
 const only = (object, is) => Object.fromEntries(Object.entries(object).filter(([, value]) => is(value)))
 
 const checked = new WeakSet()
@@ -119,7 +129,8 @@ export function additions(seen, since, sessions, now) {
   let isChanged = false
   for (const session of sessions) {
     // An older mod tells no usage, and before its first look nothing says whose it is.
-    if (typeof session.usage.usd !== 'number' || session.isPartial === null) continue
+    // And one with no folder is counted by its name, so not before that is read.
+    if (typeof session.usage.usd !== 'number' || session.isPartial === null || session.isUnnamed) continue
     const id = session.sessionId
     const before = own(seen, id)
     const isNew = session.startedAt >= since && session.startedAt > now - KEPT_SEEN
@@ -134,9 +145,11 @@ export function additions(seen, since, sessions, now) {
     }
     if (before || isNew) added.push(...found)
     if (!before && (!isNew || session.isPartial)) after.own = Math.max(0, after.own)
+    // Nothing of that one was counted, so nothing can be counted again when its agents are told.
+    if (!before && isNew && session.isPartial) delete after.unsure
     // Everything but the time of the look, which alone is written once a day, to keep it from being
     // dropped as long gone.
-    const told = one => JSON.stringify([one.startedAt, one.total, one.own, one.past, one.runs])
+    const told = one => JSON.stringify([one.startedAt, one.total, one.own, one.past, one.runs, one.unsure])
     if (before && told(before) === told(after) && now - before.at < DAY) continue
     next[id] = after
     isChanged = true

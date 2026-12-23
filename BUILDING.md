@@ -45,6 +45,9 @@ so it has to be replaced by hand once.
    powershell -ExecutionPolicy Bypass -File scripts\release.ps1
    ```
 
+   First it checks that the version numbers agree and runs all the tests, so it needs `node` and
+   `claude` too.
+
    Never type the password as part of a command: PowerShell saves commands to a history file, as plain
    text.
 
@@ -58,3 +61,5 @@ A normal `cargo tauri build` needs no key.
     cargo test --manifest-path src-tauri/Cargo.toml
     node --test ui/*.test.js
     claude plugin test mod
+
+GitHub runs them all on every push to `main` and on pull requests.
