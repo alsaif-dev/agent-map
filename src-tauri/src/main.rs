@@ -127,6 +127,35 @@ fn show(app: &tauri::AppHandle) {
     }
 }
 
+/// Refuses more than one action flag: a start does one, and would drop the others unsaid.
+fn one_action(arguments: &[String]) -> Result<(), String> {
+    const ACTIONS: [&str; 5] = [
+        "--connect",
+        "--disconnect",
+        "--autostart-on",
+        "--autostart-off",
+        "--update",
+    ];
+    let asked: Vec<&str> = arguments
+        .iter()
+        .map(String::as_str)
+        .filter(|one| ACTIONS.contains(one))
+        .collect();
+    if asked.len() > 1 {
+        return Err(format!(
+            "give one of these at a time, not {}; nothing was done",
+            asked.join(" and ")
+        ));
+    }
+    Ok(())
+}
+
+fn arguments() -> Vec<String> {
+    std::env::args_os()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect()
+}
+
 fn is_asked(flag: &str) -> bool {
     std::env::args_os().any(|argument| argument == flag)
 }
@@ -190,6 +219,11 @@ fn code(what: &str, done: Result<(), String>) -> i32 {
 }
 
 fn main() {
+    // First, so that neither this start nor an open app does a part of it.
+    if let Err(error) = one_action(&arguments()) {
+        eprintln!("{error}");
+        std::process::exit(2);
+    }
     let context = tauri::generate_context!();
     // Before the single window: the uninstaller's run is not handed over to an open one.
     if is_asked("--disconnect") {
@@ -231,10 +265,7 @@ fn main() {
                 eprintln!("could not copy the plugin: {error}");
             }
             // What the settings' buttons do, with no window to press them in.
-            let arguments: Vec<String> = std::env::args_os()
-                .map(|argument| argument.to_string_lossy().into_owned())
-                .collect();
-            carry_out(app.handle(), tasks(&arguments), true);
+            carry_out(app.handle(), tasks(&arguments()), true);
             // A thread of its own, so that a disk that hangs holds up nothing else.
             let app = app.handle().clone();
             std::thread::spawn(move || loop {
@@ -287,6 +318,27 @@ mod tests {
             of(&["agent-map", "--autostart-off"]),
             [Task::Autostart(false)]
         );
+    }
+
+    #[test]
+    fn takes_one_action_at_a_time() {
+        let of =
+            |all: &[&str]| one_action(&all.iter().map(|one| one.to_string()).collect::<Vec<_>>());
+        assert_eq!(of(&["agent-map"]), Ok(()));
+        assert_eq!(of(&["agent-map", "--update"]), Ok(()));
+        assert_eq!(of(&["agent-map", "--disconnect", "-psn_0_1"]), Ok(()));
+        for two in [
+            ["--connect", "--autostart-on"],
+            ["--autostart-on", "--update"],
+            ["--disconnect", "--connect"],
+            ["--update", "--update"],
+        ] {
+            let refused = of(&["agent-map", two[0], two[1]]).unwrap_err();
+            assert!(
+                refused.contains(two[0]) && refused.contains(two[1]),
+                "{refused}"
+            );
+        }
     }
 
     #[test]

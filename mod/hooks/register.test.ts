@@ -30,7 +30,7 @@ function engine(
   list: () => AgentInfo[],
   id = () => 's-1',
   usd = () => 2,
-  env: Record<string, string> = { USERPROFILE: 'C:/home' },
+  env: Record<string, string> = { OS: 'Windows_NT', USERPROFILE: 'C:/home' },
 ) {
   const files = new Map<string, string>()
   /** The engine's calls that fail now, by name. */
@@ -422,23 +422,29 @@ test("an agent's last numbers are kept though it leaves the list before the next
 /** Environments, and the folder written under; none where nothing is absolute for that system. */
 const HOMES: [Record<string, string>, string | null][] = [
   [{ OS: 'Windows_NT', USERPROFILE: 'C:/home' }, 'C:/home'],
-  [{ USERPROFILE: '\\\\server\\users\\me' }, '\\\\server\\users\\me'],
-  // Git Bash hands programs a Windows HOME.
+  [{ OS: 'Windows_NT', USERPROFILE: '\\\\server\\users\\me' }, '\\\\server\\users\\me'],
+  // Windows says so by SystemRoot too, where OS is not passed on.
+  [{ SystemRoot: 'C:\\Windows', USERPROFILE: 'C:/home' }, 'C:/home'],
+  // Git Bash hands programs a Windows HOME, or a Unix-like one.
   [{ OS: 'Windows_NT', USERPROFILE: 'C:/home', HOME: 'C:/other' }, 'C:/home'],
   [{ OS: 'Windows_NT', USERPROFILE: 'C:/home', HOME: '/home/me' }, 'C:/home'],
+  // Without USERPROFILE, as the app takes it too.
+  [{ OS: 'Windows_NT', HOME: 'C:/home' }, 'C:/home'],
   // macOS and Linux.
   [{ HOME: '/Users/me' }, '/Users/me'],
   // WSL may be handed Windows' USERPROFILE as it is: in Linux that is no absolute path.
   [{ HOME: '/home/me', USERPROFILE: 'C:\\Users\\me' }, '/home/me'],
   [{ HOME: '/home/me', USERPROFILE: '/mnt/c/Users/me' }, '/home/me'],
+  [{ HOME: '/home/me', SystemRoot: '/mnt/c/Windows' }, '/home/me'],
+  [{ USERPROFILE: 'C:/home' }, null],
+  [{ HOME: '', USERPROFILE: 'C:\\Users\\me' }, null],
+  [{ HOME: 'me', USERPROFILE: '\\\\server\\users\\me' }, null],
   [{}, null],
   [{ USERPROFILE: '' }, null],
   [{ USERPROFILE: '/home/me' }, null],
-  [{ USERPROFILE: 'me' }, null],
-  [{ USERPROFILE: '\\me' }, null],
-  [{ USERPROFILE: 'C:me' }, null],
-  [{ HOME: '' }, null],
-  [{ HOME: 'me' }, null],
+  [{ OS: 'Windows_NT', USERPROFILE: 'me' }, null],
+  [{ OS: 'Windows_NT', USERPROFILE: '\\me' }, null],
+  [{ OS: 'Windows_NT', USERPROFILE: 'C:me' }, null],
   [{ HOME: 'C:/home' }, null],
   [{ OS: 'Windows_NT', HOME: '/home/me' }, null],
 ]

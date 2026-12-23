@@ -91,17 +91,18 @@ const partsOf = (all: NonNullable<SessionContextUsage['breakdown']>) => ({
 })
 
 /**
- * The home folder, by the same rule as the app's (src-tauri/src/home.rs): USERPROFILE on Windows, HOME on
- * macOS and Linux, where a USERPROFILE is one WSL handed over. None that is not absolute for the system it
- * is on: it would land in the project.
+ * The home folder, by the same rule as the app's (src-tauri/src/home.rs): on Windows USERPROFILE, else HOME;
+ * on macOS and Linux HOME alone, as a Windows path there (one WSL handed over) would land in the project,
+ * as any that is not absolute would. Windows is told by OS, or by SystemRoot on a drive where OS is missing.
  */
 const homeOf = async ($: EngineInterface) => {
-  const isWindows = (await $.env.get('OS')) === 'Windows_NT'
-  const profile = (await $.env.get('USERPROFILE')) ?? ''
+  const isDrive = /^[a-z]:[\\/]/i
+  const isWindows =
+    (await $.env.get('OS')) === 'Windows_NT' || isDrive.test((await $.env.get('SystemRoot')) ?? '')
   const home = (await $.env.get('HOME')) ?? ''
-  const isUnix = !isWindows && home.startsWith('/')
-  if (isUnix) return home
-  return /^([a-z]:[\\/]|\\\\)/i.test(profile) ? profile : undefined
+  if (!isWindows) return home.startsWith('/') ? home : undefined
+  const profile = (await $.env.get('USERPROFILE')) ?? ''
+  return [profile, home].find(one => isDrive.test(one) || one.startsWith('\\\\'))
 }
 
 const fileOf = async ($: EngineInterface, id: string) => {
