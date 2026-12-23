@@ -251,7 +251,9 @@ export const register: Register = on => {
     endedId = e.sessionId
     facts = fresh()
     await fileOf($, e.sessionId)
-      .then(file => file && $.fs.remove(file))
+      .then(async file => {
+        if (file) await $.fs.remove(file)
+      })
       .catch(() => {})
     return next(e)
   })

@@ -1,6 +1,7 @@
 import type { AgentInfo, On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 // What the app is tested to read (ui/fixture.test.js), so a change here alone fails.
+// @ts-ignore Plain data, with no types of its own.
 import fixture from './shared.fixture.mjs'
 
 const START = { cwd: '/', surface: 'desktop', isInteractive: true } as const
@@ -66,7 +67,7 @@ function engine(
   on('session.usage', (_, e) => {
     unless('session.usage', 0)
     const context = { window: 200_000, tokens: window.tokens, percent: 25 }
-    const value = { startedAt: 0, context, rateLimits: window.limits, cost: { usd: usd() } }
+    const value = { startedAt: 0, context, rateLimits: window.limits as never, cost: { usd: usd() } }
     if (!e.breakdown) return { value }
     window.asked.push(e.breakdown)
     if (window.isBroken) throw new Error('no breakdown')
