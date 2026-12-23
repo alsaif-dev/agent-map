@@ -5,7 +5,9 @@ session on your PC.
 
 Agent Map is an unofficial project. It is not made or endorsed by Anthropic.
 
-![The map: Claude on top, its agents below, plan limits at the bottom](docs/map.png)
+<img src="docs/map.png" width="760" alt="The map: Claude on top, its agents below, plan limits at the bottom" />
+
+The pictures show made-up sessions.
 
 ## What you need
 
@@ -15,14 +17,16 @@ Agent Map is an unofficial project. It is not made or endorsed by Anthropic.
 
 ## Install
 
-Run `Agent Map_1.0.0_x64-setup.exe`. It installs for you alone, without administrator rights, and
-adds a Start menu entry.
+Download the installer (the file ending in `-setup.exe`) from the
+[latest release](https://github.com/alsaif-dev/agent-map/releases/latest) and run it. It installs for
+you alone, without administrator rights, and adds a Start menu entry.
 
 The installer is not signed, so Windows may warn that it does not know the publisher. If you trust
 where you got it, choose **More info**, then **Run anyway**.
 
-To update, run the newer installer. If you let it uninstall the old version first, it also
-disconnects Claude Code and turns off "Start with Windows": connect and tick it again afterwards.
+To update, open the settings and click **Check for updates**, or run the newer installer. If you let
+the installer uninstall the old version first, it also disconnects Claude Code and turns off "Start
+with Windows": connect and tick it again afterwards.
 
 ## Connect
 
@@ -65,12 +69,14 @@ right folder filled in:
 The settings also have light or dark (which follows Windows until you pick one), color themes, and
 **Start with Windows**.
 
+<img src="docs/themes.png" width="760" alt="The themes, in the settings" />
+
 ## Mini view
 
 The button beside the pin makes the window small: the sessions with something going on, their agents
 at work, anything that needs you, and your limits.
 
-![The mini view](docs/mini.png)
+<img src="docs/mini.png" width="320" alt="The mini view" />
 
 ## Notifications
 
@@ -85,7 +91,7 @@ one. Shares are by estimated price; no amounts are shown. Usage is counted from 
 this version, while Agent Map is open, and the usage of a session it had not seen before is only
 partly known.
 
-![Usage history: a bar for each day and a list by agent](docs/history.png)
+<img src="docs/history.png" width="424" alt="Usage history: a bar for each day and a list by agent" />
 
 ## Privacy
 
