@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/github/v/release/alsaif-dev/agent-map?color=111111&label=release&style=flat-square" alt="Latest release">
-  <img src="https://img.shields.io/badge/Windows-11-111111?style=flat-square" alt="Windows 11">
+  <img src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-111111?style=flat-square" alt="Windows, macOS and Linux">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code-111111?style=flat-square" alt="Works with Claude Code">
   <img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square" alt="MIT license">
 </p>
@@ -20,14 +20,14 @@
 </p>
 
 <p align="center">
-  <strong>A small Windows app that shows Claude Code and its agents, live.</strong><br>
+  <strong>A small desktop app that shows Claude Code and its agents, live.</strong><br>
   <strong>Every session &middot; every agent &middot; your limits</strong><br>
   It uses none of your Claude usage.<br>
   <sub>An unofficial project, not made or endorsed by Anthropic. The pictures show made-up sessions.</sub>
 </p>
 
 <p align="center">
-  <a href="https://github.com/alsaif-dev/agent-map/releases/latest"><strong>Download for Windows</strong></a> &middot; <a href="#install">How to install</a>
+  <a href="https://github.com/alsaif-dev/agent-map/releases/latest"><strong>Download</strong></a> &middot; <a href="#install">How to install</a>
 </p>
 
 ---
@@ -66,7 +66,7 @@ It counts from the first time you open the app. If you close the app while a ses
   <img src="docs/mini.png" width="880" alt="The mini view: the session at work, its agents with their times, and the 5-hour and weekly limits.">
 </p>
 
-The button beside the pin makes the window small. Windows notifications tell you when Claude or an agent needs you, when an agent finishes or fails, and when Claude is done. Each can be turned off. They come while the app is running, also when it is minimized.
+The button beside the pin makes the window small. Notifications tell you when Claude or an agent needs you, when an agent finishes or fails, and when Claude is done. Each can be turned off. They come while the app is running, also when it is minimized.
 
 ## Themes
 
@@ -74,7 +74,7 @@ The button beside the pin makes the window small. Windows notifications tell you
   <img src="docs/themes.png" width="880" alt="Nine themes, some shown light and some dark: Catppuccin, Dracula, GitHub, Gruvbox, Nord, One, Rosé Pine, Solarized and Tokyo Night.">
 </p>
 
-They are in the settings, beside the default look. Light or dark follows Windows until you pick one.
+They are in the settings, beside the default look. Light or dark follows your system until you pick one.
 
 ## How it works
 
@@ -86,28 +86,66 @@ A small plugin inside Claude Code writes one file for each open session. The app
 
 ## Install
 
-You need Windows 11 and [Claude Code](https://claude.com/claude-code) with support for plugins that have hook modules (tested with 2.1.355).
+You need [Claude Code](https://claude.com/claude-code) with support for plugins that have hook modules (tested with 2.1.355), and one of these:
 
-1. Download the file ending in `-setup.exe` from the [latest release](https://github.com/alsaif-dev/agent-map/releases/latest) and run it. It needs no administrator rights.
-2. Open Agent Map and press **Connect**.
-3. Restart any Claude sessions that are already open.
+| System | File in the [latest release](https://github.com/alsaif-dev/agent-map/releases/latest) |
+|--------|------|
+| Windows 10 (1809 or later) or 11, 64-bit Intel or AMD | ends in `x64-setup.exe` |
+| Windows 11 on ARM | ends in `arm64-setup.exe` |
+| macOS 13 or later with its updates installed, Apple silicon | ends in `aarch64.dmg` |
+| macOS 13 or later with its updates installed, Intel | ends in `x64.dmg` |
+| Linux desktop, 64-bit Intel or AMD (glibc 2.35 or later, as in Ubuntu 22.04) | ends in `.AppImage` |
 
-That was it. The map fills itself.
+The Mac, Linux and ARM versions are new and have had far less use than the one for Windows 11. If something is off, [open an issue](https://github.com/alsaif-dev/agent-map/issues). Only download Agent Map from this repository.
 
-Windows may warn about an unknown publisher, because the installer has no Windows certificate. If you trust it, choose **More info**, then **Run anyway**. Only download Agent Map from this repository.
+Then, on every system: press **Connect**, and restart any Claude sessions that are already open. The map fills itself.
 
-**If the app cannot find the `claude` command, or cannot check the connection**, it says why and shows these two commands for you to run, with the right folder filled in:
+### Windows
+
+Run the installer. It needs no administrator rights. Windows may warn about an unknown publisher, because the installer has no Windows certificate. If you trust it, choose **More info**, then **Run anyway**.
+
+### macOS
+
+Open the `.dmg` and drag **Agent Map** to **Applications**. Open it from there: from anywhere else it cannot update itself or start at login.
+
+Agent Map is **not notarized by Apple** (that needs a paid developer account), so the first start is stopped. If you trust it:
+
+- macOS 15 or later: try to open it once, then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
+- macOS 13 or 14: right-click the app in Applications, choose **Open**, then **Open** again.
+- If macOS says the app is damaged instead, run `xattr -cr "/Applications/Agent Map.app"` in Terminal and open it again.
+
+### Linux
+
+Put the `.AppImage` in a folder you can write to (it replaces itself when it updates), make it executable and run it:
 
 ```
-claude plugin marketplace add "<installation folder>\claude"
+chmod +x Agent.Map_*.AppImage
+./Agent.Map_*.AppImage
+```
+
+An AppImage needs FUSE 2: the package `libfuse2`, or `libfuse2t64` on Ubuntu 24.04 and later. Notifications need a notification service, which most desktops have. On Wayland the system may ignore **Pin** and where the mini view is put.
+
+### If the app cannot find `claude`
+
+If it cannot find the `claude` command, or cannot check the connection, it says why and shows these two commands for you to run, with the right folder filled in (the installation folder's `claude` on Windows, `~/.agent-map/claude` on macOS and Linux):
+
+```
+claude plugin marketplace add "<folder shown by the app>"
 ```
 ```
 claude plugin install session-panel@agent-map --scope user
 ```
 
-**To update**, open the settings and click **Check for updates**. If you run a newer installer by hand instead and let it uninstall the old version first, connect again afterwards.
+### Update
 
-**To uninstall**, use Windows' **Installed apps**. This also disconnects the plugin that came with the app. Your data stays in `%USERPROFILE%\.agent-map` until you delete that folder.
+Open the settings and click **Check for updates**. On Windows, if you run a newer installer by hand instead and let it uninstall the old version first, connect again afterwards.
+
+### Uninstall
+
+- **Windows:** use **Installed apps**. This also disconnects the plugin that came with the app.
+- **macOS and Linux:** nothing runs when you delete the app, so do this first: in the settings press **Disconnect** and turn off start at login. Then delete the app or the AppImage. If it is already gone, run `claude plugin uninstall session-panel@agent-map` and `claude plugin marketplace remove agent-map`.
+
+Your data stays in `.agent-map` in your home folder until you delete that folder.
 
 ## Buttons
 
@@ -116,7 +154,7 @@ claude plugin install session-panel@agent-map --scope user
 | Pin | Keeps the window over your other apps. |
 | Mini view | Makes the window small: only what is at work, who needs you, and your limits. |
 | Chart | Opens the usage history: today, 7 or 30 days, for all projects or one. |
-| Gear | Opens the settings: light or dark, themes, plugin agents, notifications, the connection, **Start with Windows**, updates and **Delete saved data**. |
+| Gear | Opens the settings: light or dark, themes, plugin agents, notifications, the connection, start at sign-in, updates and **Delete saved data**. |
 | Any agent | Opens what it is for, its tasks and what it reported back. |
 
 ## FAQ
@@ -125,7 +163,7 @@ claude plugin install session-panel@agent-map --scope user
 No. Neither the app nor the plugin asks Claude anything.
 
 **Does it send my data anywhere?**
-No. It goes online only when you click **Check for updates**, and that tells GitHub nothing about your sessions. What is saved on your PC, and for how long, is in [PRIVACY.md](PRIVACY.md).
+No. It goes online only when you click **Check for updates**, and that tells GitHub nothing about your sessions. What is saved on your computer, and for how long, is in [PRIVACY.md](PRIVACY.md).
 
 **Can it approve things or stop an agent?**
 No. It watches, you decide.
@@ -139,8 +177,8 @@ Your Claude Code version may not be supported yet. The map shows what it can rea
 **Why is a session missing?**
 It was probably open before you pressed **Connect**. Restart it. A session also leaves the map when it closes, or a minute after it stops writing.
 
-**Does it work on Mac, Linux or WSL?**
-Not yet, only with Claude Code on Windows. Mac and Linux versions are being worked on.
+**Does it work with WSL?**
+No. The Windows app does not see sessions that run inside WSL.
 
 **Why a metro map?**
 Everyone is underground, and you want to know which line is late.

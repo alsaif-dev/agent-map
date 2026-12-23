@@ -3,12 +3,14 @@
 Agent Map goes to the network only when you click **Check for updates** in the settings, and
 **Update and restart** after it. Both ask GitHub for a file of this project's latest release. The
 request carries what any web request does (your IP address) and the name and version of the updater
-library; nothing about you, your sessions or your usage. A proxy set in Windows is used.
+library; nothing about you, your sessions or your usage. On Windows a proxy set there is used.
 
 It also runs your `claude` command to see and change the connection (when you open the settings, or
 when no session is open), and that command behaves as Claude Code does.
 
-**What is saved, in `%USERPROFILE%\.agent-map`:**
+To find your home folder, the plugin reads the environment variables `USERPROFILE`, `HOME` and `OS`.
+
+**What is saved, in `.agent-map` in your home folder (`%USERPROFILE%\.agent-map` on Windows):**
 
 - `sessions\<session id>.json`, one for each open session, written by the plugin. It holds:
   - the first 160 characters of your latest prompt;
@@ -22,10 +24,13 @@ when no session is open), and that command behaves as Claude Code does.
   and agent runs with their last totals (those for 30 days). No prompts, task titles or paths. A project without a folder
   is recorded under its session's name, which may echo what you first asked.
 
+On macOS and Linux the folder also holds `claude`, a copy of the plugin that comes with the app.
+
 The app also reads your agent files in `.claude\agents` (yours and the project's) and, for a session
 with no project folder or one whose folder's name another open session shares, its name from the
 transcript in `.claude\projects`. Its own settings, window places and the list of agents are kept by
-WebView2 in `%LOCALAPPDATA%\local.agent-map`.
+the system's web view: WebView2 in `%LOCALAPPDATA%\local.agent-map` on Windows, WebKit in
+`~/Library/WebKit/local.agent-map` on macOS and `~/.local/share/local.agent-map` on Linux.
 
 **When it is removed:** a session's file goes when the session closes; one left behind by a crash is
 removed by the app after a day. History is kept for 366 days. A history file that could not be read is
@@ -36,5 +41,5 @@ sessions write theirs again within seconds. Or delete the `.agent-map` folder yo
 
 ## Notifications
 
-A "Claude is done" notification shows the start of your latest prompt. Windows may keep it in its
+A "Claude is done" notification shows the start of your latest prompt. your system may keep it in its
 notification list. Each kind of notification can be turned off in the settings.

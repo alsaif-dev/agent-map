@@ -4,8 +4,12 @@ With Rust installed:
 
     cargo build --release --manifest-path src-tauri/Cargo.toml
 
-Then open `src-tauri\target\release\agent-map.exe`. A build without `--release` opens a terminal beside
-the window, for errors.
+Then open `src-tauri\target\release\agent-map.exe` (`agent-map` on macOS and Linux). On Windows a build
+without `--release` opens a terminal beside the window, for errors.
+
+Linux also needs these, as on Ubuntu:
+
+    sudo apt-get install libwebkit2gtk-4.1-dev build-essential file patchelf xdg-utils libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libfuse2
 
 For the installer:
 
@@ -13,7 +17,11 @@ For the installer:
     cd src-tauri
     cargo tauri build
 
-It lands in `src-tauri\target\release\bundle\nsis`.
+It lands in `src-tauri/target/release/bundle`: `nsis` on Windows, `macos` and `dmg` on macOS, `appimage`
+on Linux (`tauri.macos.conf.json` and `tauri.linux.conf.json`). A build runs only on its own system.
+
+The program takes what the settings' buttons do as flags, for scripts and tests: `--connect`,
+`--disconnect`, `--autostart-on`, `--autostart-off` and `--update`.
 
 To have Claude Code read the plugin from your copy of this repository, so that changes to `mod` count
 at the next session:
@@ -38,28 +46,33 @@ so it has to be replaced by hand once.
 
 1. Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and commit both with
    `Cargo.lock`.
-2. Build it. The script asks for the key's password; `-Key <path>` says where the key is, if not in
-   `%USERPROFILE%\.tauri\agent-map.key`.
+2. Push the commit to `main`. GitHub's **Bundles** workflow builds Windows on ARM, both Macs and Linux
+   from it, with no key and publishing nothing.
+3. Run the script, on Windows x64. It asks for the key's password; `-Key <path>` says where the key is,
+   if not in `%USERPROFILE%\.tauri\agent-map.key`.
 
    ```
    powershell -ExecutionPolicy Bypass -File scripts\release.ps1
    ```
 
-   First it checks that the version numbers agree and runs all the tests, so it needs `node` and
-   `claude` too.
+   It waits for GitHub's build of exactly that commit and downloads it, checks that the version numbers
+   agree and runs all the tests, builds Windows x64, signs every system's update file and writes one
+   `latest.json`. It stops, saying why, if any system is missing. It needs `node`, `claude` and a signed-in
+   `gh` (GitHub CLI), and no uncommitted changes.
 
    Never type the password as part of a command: PowerShell saves commands to a history file, as plain
    text.
 
-3. On GitHub, publish a release tagged `v<version>` with the installer and `latest.json` from
-   `src-tauri\target\release\bundle\nsis`. Do not mark it a pre-release: the app asks for the latest.
+4. On GitHub, publish a release tagged `v<version>` with every file in
+   `src-tauri\target\release\bundle\release`. Do not mark it a pre-release: the app asks for the latest.
 
-A normal `cargo tauri build` needs no key.
+A normal `cargo tauri build` needs no key. The macOS app is signed ad hoc and not notarized.
 
 ## Tests
 
     cargo test --manifest-path src-tauri/Cargo.toml
-    node --test ui/*.test.js
+    node --test ui/*.test.js scripts/*.test.mjs
     claude plugin test mod
 
-GitHub runs them all on every push to `main` and on pull requests.
+GitHub runs them all on Windows on every push to `main` and on pull requests, and the Rust tests on each
+other system when it builds its bundle.
