@@ -51,8 +51,8 @@ so it has to be replaced by hand once.
 
 1. Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and commit both with
    `Cargo.lock`.
-2. Push the commit to `main`. GitHub's **Bundles** workflow builds Windows on ARM, both Macs and Linux
-   from it, with no key and publishing nothing.
+2. Push the commit to `main`. GitHub's **Bundles** workflow builds Windows on ARM, both Macs (both on an
+   Intel Mac) and Linux from it, with no key and publishing nothing.
 3. Run the script, on Windows x64. It asks for the key's password; `-Key <path>` says where the key is,
    if not in `%USERPROFILE%\.tauri\agent-map.key`.
 

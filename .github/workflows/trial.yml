@@ -15,7 +15,8 @@ jobs:
       matrix:
         # windows-2022 is the closest to Windows 10 there is. The AppImage is built on the oldest Ubuntu, so
         # that it starts on newer ones; ubuntu-latest builds and opens it there too.
-        os: [windows-2022, windows-2025, windows-11-arm, macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-latest]
+        # Apple silicon is not here: GitHub often has no such machine. See the two mac-arm jobs below.
+        os: [windows-2022, windows-2025, windows-11-arm, macos-15-intel, ubuntu-22.04, ubuntu-latest]
         part: [page-and-mod, rust, bundle, update]
     name: ${{ matrix.part }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -132,6 +133,107 @@ jobs:
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/dmg/*.dmg
             src-tauri/target/release/bundle/appimage/*.AppImage
+
+  # The Apple silicon app is built on an Intel Mac, as bundles.yml builds the one that is released, with all
+  # else that can be made there, so that the scarce machine only installs, opens and tests.
+  mac-arm-build:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Build as a release does
+        timeout-minutes: 30
+        run: |
+          rustup target add aarch64-apple-darwin
+          npx --yes @tauri-apps/cli@2.13.1 build --target aarch64-apple-darwin -- --locked
+          app="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Agent Map.app"
+          test "$(lipo -archs "$app/Contents/MacOS/agent-map")" = arm64
+          codesign --verify --deep --strict --verbose=2 "$app"
+          node scripts/release-files.mjs stage darwin-aarch64 src-tauri/target/aarch64-apple-darwin/release/bundle mac-arm/release "$GITHUB_SHA"
+      - name: Rust tests, compiled
+        timeout-minutes: 20
+        run: |
+          mkdir -p mac-arm
+          cargo test --no-run --locked --target aarch64-apple-darwin --manifest-path src-tauri/Cargo.toml --message-format=json > tests.json
+          program=$(node -e 'const all = require("fs").readFileSync("tests.json", "utf8").trim().split("\n").map(JSON.parse); console.log(all.find(one => one.reason === "compiler-artifact" && one.profile.test && one.executable).executable)')
+          cp "$program" mac-arm/tests
+      - name: Two builds for the update
+        timeout-minutes: 30
+        run: node .github/trial/update.mjs build mac-arm/update aarch64-apple-darwin
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-arm
+          path: mac-arm
+          if-no-files-found: error
+          overwrite: true
+
+  # All that needs Apple silicon, in one job: where GitHub never starts it, "Re-run failed jobs" runs it
+  # alone, with what was built.
+  mac-arm:
+    needs: mac-arm-build
+    runs-on: macos-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Fetch what was built
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name mac-arm --dir mac-arm
+      - name: Page, mod and Rust tests
+        timeout-minutes: 10
+        env:
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude-config
+        run: |
+          failed=0
+          node --test "ui/*.test.js" "scripts/*.test.mjs" || failed=1
+          npm install --global @anthropic-ai/claude-code@2.1.355
+          claude plugin test mod || failed=1
+          chmod +x mac-arm/tests
+          mac-arm/tests || failed=1
+          exit $failed
+      - name: Install the released bundle and open it
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        env:
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude-config
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" mac-arm/release/*.dmg
+          cp -R "$RUNNER_TEMP/dmg/Agent Map.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          test "$(lipo -archs "/Applications/Agent Map.app/Contents/MacOS/agent-map")" = arm64
+          codesign --verify --deep --strict --verbose=2 "/Applications/Agent Map.app"
+          failed=0
+          program="/Applications/Agent Map.app/Contents/MacOS/agent-map"
+          node .github/trial/open.mjs installed "$program" "$HOME/.agent-map/claude" || failed=1
+          node .github/trial/features.mjs "$program" || failed=1
+          exit $failed
+      - name: Update an older build to a newer one
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: node .github/trial/update.mjs run mac-arm/update
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-mac-arm
+          path: pictures
+          overwrite: true
 
   # The public x64 installer, as it runs emulated on Windows on ARM.
   x64-on-arm:

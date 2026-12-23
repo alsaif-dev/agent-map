@@ -15,7 +15,8 @@ jobs:
       matrix:
         include:
           - { platform: windows-aarch64, os: windows-11-arm }
-          - { platform: darwin-aarch64, os: macos-latest }
+          # On an Intel Mac too: GitHub often has no Apple silicon machine, and a release is not to wait for one.
+          - { platform: darwin-aarch64, os: macos-15-intel, target: aarch64-apple-darwin }
           - { platform: darwin-x86_64, os: macos-15-intel }
           # The oldest Ubuntu, so that the AppImage starts on newer ones.
           - { platform: linux-x86_64, os: ubuntu-22.04 }
@@ -38,14 +39,33 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -qy libwebkit2gtk-4.1-dev build-essential file patchelf xdg-utils libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libfuse2
       - name: Rust tests
+        # Not where the program built cannot run: the Intel Mac's own job tests the same code.
+        if: ${{ !matrix.target }}
         timeout-minutes: 30
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Build the bundle
         timeout-minutes: 30
-        run: npx --yes @tauri-apps/cli@2.13.1 build -- --locked
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [ -n "$TARGET" ]; then rustup target add "$TARGET"; fi
+          npx --yes @tauri-apps/cli@2.13.1 build ${TARGET:+--target "$TARGET"} -- --locked
+      # A program for Apple silicon with no good signature does not start at all.
+      - name: Check the Mac app
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.platform == 'darwin-aarch64' && 'arm64' || 'x86_64' }}
+        run: |
+          app="src-tauri/target/${TARGET:+$TARGET/}release/bundle/macos/Agent Map.app"
+          test "$(lipo -archs "$app/Contents/MacOS/agent-map")" = "$ARCH"
+          codesign --verify --deep --strict --verbose=2 "$app"
       - name: Name its files
         timeout-minutes: 5
-        run: node scripts/release-files.mjs stage ${{ matrix.platform }} src-tauri/target/release/bundle release "$GITHUB_SHA"
+        env:
+          TARGET: ${{ matrix.target }}
+        run: node scripts/release-files.mjs stage ${{ matrix.platform }} "src-tauri/target/${TARGET:+$TARGET/}release/bundle" release "$GITHUB_SHA"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.platform }}

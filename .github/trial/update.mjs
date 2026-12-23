@@ -1,12 +1,14 @@
-// node .github/trial/update.mjs: an update from an older build to a newer one, as a person's copy would take
-// it. Both are built here to trust a key made here and a server on this computer; only these two builds do.
-// Nothing made here leaves the runner.
+// An update from an older build to a newer one, as a person's copy would take it. Both are built to trust a
+// key made for this and a server on the computer that updates; only these two builds do.
+//   node .github/trial/update.mjs                        builds both and updates, on one computer
+//   node .github/trial/update.mjs build <folder> [target]  builds both; the key is gone when it ends
+//   node .github/trial/update.mjs run <folder>            updates, with what `build` left
 import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { config, latest, namesOf, stage } from '../../scripts/release-files.mjs'
 
 const OLD = '0.9.0'
@@ -15,37 +17,42 @@ const ADDRESS = 'http://127.0.0.1:47123'
 const isWindows = process.platform === 'win32'
 const isMac = process.platform === 'darwin'
 const system = isWindows ? 'windows' : isMac ? 'darwin' : 'linux'
-const platform = `${system}-${process.arch === 'arm64' ? 'aarch64' : 'x86_64'}`
-const work = join(process.env.RUNNER_TEMP, 'update')
-const bundle = 'src-tauri/target/release/bundle'
-mkdirSync(work, { recursive: true })
-
-const sh = command => execSync(command, { stdio: ['ignore', 'inherit', 'inherit'], timeout: 1_800_000 })
-const tauri = 'npx --yes @tauri-apps/cli@2.13.1'
-const key = join(work, 'trial.key')
-sh(`${tauri} signer generate -w "${key}" -p trial --ci`)
-const updater = {
-  pubkey: readFileSync(`${key}.pub`, 'utf8').trim(),
-  endpoints: [`${ADDRESS}/latest.json`],
-  dangerousInsecureTransportProtocol: true,
-}
-const app = version => ({ ...config(), version, plugins: { updater: { ...config().plugins.updater, ...updater } } })
-
-function build(version) {
-  const file = join(work, `${version}.json`)
-  writeFileSync(file, JSON.stringify({ version, plugins: { updater } }))
-  sh(`${tauri} build --config "${file}" -- --locked`)
-  const out = join(work, version)
-  stage(platform, bundle, out, 'trial', app(version))
-  return out
-}
-
-const old = build(OLD)
+const [task = 'all', folder, target] = process.argv.slice(2)
+// What is built is for the target, where one is told; what runs is for this computer.
+const arch = target?.split('-')[0] ?? (process.arch === 'arm64' ? 'aarch64' : 'x86_64')
+const platform = `${system}-${arch}`
+const work = resolve(folder ?? join(process.env.RUNNER_TEMP, 'update'))
+const app = version => ({ ...config(), version })
 const [oldName] = namesOf(platform, app(OLD))
-const served = build(NEW)
 const [newName] = namesOf(platform, app(NEW))
-sh(`${tauri} signer sign -f "${key}" -p trial --app-version ${NEW} "${join(served, newName)}"`)
-latest(served, ADDRESS, app(NEW), [platform])
+const old = join(work, OLD)
+const served = join(work, NEW)
+
+if (task !== 'run') {
+  mkdirSync(work, { recursive: true })
+  const sh = command => execSync(command, { stdio: ['ignore', 'inherit', 'inherit'], timeout: 1_800_000 })
+  const tauri = 'npx --yes @tauri-apps/cli@2.13.1'
+  const key = join(work, 'trial.key')
+  sh(`${tauri} signer generate -w "${key}" -p trial --ci`)
+  const updater = {
+    pubkey: readFileSync(`${key}.pub`, 'utf8').trim(),
+    endpoints: [`${ADDRESS}/latest.json`],
+    dangerousInsecureTransportProtocol: true,
+  }
+  const trusting = version => ({ ...app(version), plugins: { updater: { ...config().plugins.updater, ...updater } } })
+  const bundle = join('src-tauri/target', target ?? '', 'release/bundle')
+  for (const version of [OLD, NEW]) {
+    const file = join(work, `${version}.json`)
+    writeFileSync(file, JSON.stringify({ version, plugins: { updater } }))
+    sh(`${tauri} build --config "${file}" ${target ? `--target ${target}` : ''} -- --locked`)
+    stage(platform, bundle, join(work, version), 'trial', trusting(version))
+  }
+  sh(`${tauri} signer sign -f "${key}" -p trial --app-version ${NEW} "${join(served, newName)}"`)
+  latest(served, ADDRESS, trusting(NEW), [platform])
+  // Only the signatures go on.
+  rmSync(key)
+  if (task === 'build') process.exit(0)
+}
 
 // Installed as a person would have it.
 let program, version
@@ -58,6 +65,7 @@ if (isWindows) {
       timeout: 60_000,
     }).trim()
 } else if (isMac) {
+  rmSync('/Applications/Agent Map.app', { recursive: true, force: true })
   execFileSync('tar', ['-xzf', join(old, oldName), '-C', '/Applications'])
   program = '/Applications/Agent Map.app/Contents/MacOS/agent-map'
   version = () =>
