@@ -80,7 +80,8 @@ fn plain(path: &str) -> String {
 }
 
 fn is_same_folder(one: &str, other: &str) -> bool {
-    if !cfg!(windows) {
+    // By the paths' own shape: the Windows app's always has a backslash, the others' never.
+    if !one.contains('\\') && !other.contains('\\') {
         let real = |path: &str| fs::canonicalize(path).unwrap_or_else(|_| path.into());
         return real(one) == real(other);
     }
