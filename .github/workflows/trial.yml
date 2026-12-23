@@ -111,6 +111,15 @@ jobs:
               ;;
           esac
           exit $failed
+      # What someone with the published app gets from this build. Windows x64 is nobody's to try by hand.
+      - name: Update the published release to this build
+        if: matrix.part == 'bundle' && (matrix.os == 'windows-2022' || matrix.os == 'windows-2025') && !cancelled()
+        timeout-minutes: 15
+        run: |
+          export CLAUDE_CONFIG_DIR="$(cygpath -m "$RUNNER_TEMP/claude-upgrade")"
+          npm install --global @anthropic-ai/claude-code@2.1.355
+          setup=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe)
+          node .github/trial/upgrade.mjs "$(cygpath -m "$setup")"
       - name: Update an older build to a newer one
         if: matrix.part == 'update'
         timeout-minutes: 50

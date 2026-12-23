@@ -1,6 +1,6 @@
-# Builds the installers a release takes from GitHub, for the commit on main: everything but Windows x64,
-# which is built where the signing key is. No key is here and nothing is published; scripts/release.ps1
-# fetches these, signs them and writes latest.json.
+# Builds every installer a release takes, for the commit on main, so that no system has to be at hand to
+# make one. No key is here and nothing is published; scripts/release.mjs fetches these, signs them and
+# writes latest.json.
 name: Bundles
 on:
   push:
@@ -14,6 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # windows-2022 is the closest to Windows 10 there is.
+          - { platform: windows-x86_64, os: windows-2022 }
           - { platform: windows-aarch64, os: windows-11-arm }
           # On an Intel Mac too: GitHub often has no Apple silicon machine, and a release is not to wait for one.
           - { platform: darwin-aarch64, os: macos-15-intel, target: aarch64-apple-darwin }

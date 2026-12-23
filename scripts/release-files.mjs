@@ -1,19 +1,15 @@
 // The files of a release: named, gathered and listed in latest.json. None of this needs the signing key.
+// scripts/release.mjs does a release; GitHub's builds name their own files with:
 //   node scripts/release-files.mjs stage <platform> <bundle folder> <out folder> <commit> [version]
-//   node scripts/release-files.mjs check <downloads> <commit>     GitHub's alone, before the long build
-//   node scripts/release-files.mjs gather <downloads> <built nsis folder> <release folder> <commit>
-//   node scripts/release-files.mjs newer <published tag>    fails where this version is not newer
-//   node scripts/release-files.mjs updaters            the files of a release folder that are to be signed
-//   node scripts/release-files.mjs latest <release folder> [address the files are at]
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, createPublicKey, verify } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
  * latest.json's platforms: what the updater downloads for each, what is there besides for a first install,
- * and the folder of a Tauri bundle each is made in. Windows x64 is built where the key is.
+ * and the folder of a Tauri bundle each is made in.
  */
 export const PLATFORMS = {
   'windows-x86_64': { updater: ['nsis', 'x64-setup.exe'] },
@@ -23,7 +19,6 @@ export const PLATFORMS = {
   'linux-x86_64': { updater: ['appimage', 'amd64.AppImage'] },
 }
 
-const LOCAL = 'windows-x86_64'
 const root = fileURLToPath(new URL('..', import.meta.url))
 export const config = () => JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8'))
 
@@ -70,11 +65,11 @@ export function stage(platform, bundle, out, commit, app = config()) {
 }
 
 /**
- * Brings together what GitHub built (a folder for each download) and what was built here. Throws, naming
- * all that is wrong, where a platform is missing or was made from another commit or version. With no
- * folder of what was built here, only GitHub's are looked at, and nothing is copied.
+ * Looks at what GitHub built (a folder for each download). Throws, naming all that is wrong, where a
+ * platform is missing or was made from another commit or version. Gives each file of the release, where it
+ * is and its SHA-256, to compare with from then on: the folders can be written to, by a test as well.
  */
-export function gather(downloads, built, release, commit, app = config()) {
+export function gather(downloads, commit, app = config()) {
   const stamped = new Map()
   for (const entry of readdirSync(downloads, { withFileTypes: true })) {
     const stamp = join(downloads, entry.name, 'release.json')
@@ -84,34 +79,38 @@ export function gather(downloads, built, release, commit, app = config()) {
     }
   }
   const wrong = []
-  const copies = []
+  const checked = new Map()
   for (const platform of Object.keys(PLATFORMS)) {
-    if (platform === LOCAL && !built) continue
-    let folder = built
-    let told
-    if (platform !== LOCAL) {
-      const one = stamped.get(platform)
-      if (!one) {
-        wrong.push(`${platform}: not built on GitHub`)
-        continue
-      }
-      if (one.commit !== commit) wrong.push(`${platform}: built from commit ${one.commit}, not ${commit}`)
-      if (one.version !== app.version) wrong.push(`${platform}: version ${one.version}, not ${app.version}`)
-      folder = one.folder
-      told = one.sha256 ?? {}
+    const one = stamped.get(platform)
+    if (!one) {
+      wrong.push(`${platform}: not built on GitHub`)
+      continue
     }
+    if (one.commit !== commit) wrong.push(`${platform}: built from commit ${one.commit}, not ${commit}`)
+    if (one.version !== app.version) wrong.push(`${platform}: version ${one.version}, not ${app.version}`)
     for (const name of namesOf(platform, app)) {
-      const file = join(folder, name)
+      const file = join(one.folder, name)
       if (!existsSync(file)) wrong.push(`${platform}: ${name} is missing`)
       else if (!isInstaller(file)) wrong.push(`${platform}: ${name} is empty, cut off or no file of its kind`)
-      else if (told && told[name] !== sha256(file)) wrong.push(`${platform}: ${name} is not the file GitHub built`)
-      else copies.push([file, name])
+      else if (one.sha256?.[name] !== sha256(file)) wrong.push(`${platform}: ${name} is not the file GitHub built`)
+      else checked.set(name, { file, sha256: one.sha256[name] })
     }
   }
   if (wrong.length) throw new Error(`The release is not whole:\n${wrong.join('\n')}`)
-  if (!built) return
+  return checked
+}
+
+/** Throws where a file of the release folder is not the one `gather` checked. */
+export function unchanged(checked, release) {
+  const wrong = [...checked].filter(([name, one]) => sha256(join(release, name)) !== one.sha256)
+  if (wrong.length) throw new Error(wrong.map(([name]) => `${name} is not the file that was checked`).join('\n'))
+}
+
+/** Puts the checked files into the release folder. */
+export function put(checked, release) {
   mkdirSync(release, { recursive: true })
-  for (const [from, name] of copies) copyFileSync(from, join(release, name))
+  for (const [name, one] of checked) copyFileSync(one.file, join(release, name))
+  unchanged(checked, release)
 }
 
 export const updaters = (app = config()) => Object.keys(PLATFORMS).map(platform => namesOf(platform, app)[0])
@@ -131,8 +130,29 @@ const lines = text => Buffer.from(text, 'base64').toString('utf8').split(/\r?\n/
 const keyOf = text => Buffer.from(lines(text)[1] ?? '', 'base64').subarray(2, 10).toString('hex')
 
 /**
+ * Whether `signature` is this key's own for these bytes, as the app's updater will ask: a minisign
+ * signature of their BLAKE2b hash, and one more over it and the comment that names the version.
+ */
+export function isSigned(bytes, signature, pubkey) {
+  try {
+    const [, key] = lines(pubkey)
+    const [, first, comment, whole] = lines(signature)
+    const signed = Buffer.from(first, 'base64')
+    if (signed.toString('latin1', 0, 2) !== 'ED') return false
+    const x = Buffer.from(key, 'base64').subarray(10).toString('base64url')
+    const publicKey = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x }, format: 'jwk' })
+    const own = signed.subarray(10)
+    const noted = Buffer.concat([own, Buffer.from(comment.slice('trusted comment: '.length))])
+    const hash = createHash('blake2b512').update(bytes).digest()
+    return verify(null, hash, publicKey, own) && verify(null, noted, publicKey, Buffer.from(whole, 'base64'))
+  } catch {
+    return false
+  }
+}
+
+/**
  * Writes latest.json from the release folder. Throws where a platform has no file or signature, or a
- * signature is another key's or another version's: the app would refuse that update.
+ * signature is another key's, another version's or not its file's: the app would refuse that update.
  */
 export function latest(release, address, app = config(), platforms = Object.keys(PLATFORMS)) {
   const { version, plugins } = app
@@ -149,8 +169,10 @@ export function latest(release, address, app = config(), platforms = Object.keys
     }
     const signature = readFileSync(signed, 'utf8').trim()
     if (keyOf(signature) !== keyOf(plugins.updater.pubkey)) wrong.push(`${platform}: signed with another key`)
-    if (!lines(signature)[2]?.split('\t').includes(`version:${version}`)) {
+    else if (!lines(signature)[2]?.split('\t').includes(`version:${version}`)) {
       wrong.push(`${platform}: not signed as version ${version}`)
+    } else if (!isSigned(readFileSync(join(release, name)), signature, plugins.updater.pubkey)) {
+      wrong.push(`${platform}: the signature does not fit the file`)
     }
     // GitHub turns the spaces of an uploaded file's name into dots.
     told[platform] = { signature, url: `${at}/${name.replaceAll(' ', '.')}` }
@@ -162,18 +184,10 @@ export function latest(release, address, app = config(), platforms = Object.keys
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [task, ...args] = process.argv.slice(2)
+  const [task, platform, bundle, out, commit, version] = process.argv.slice(2)
   try {
-    if (task === 'stage') {
-      const [platform, bundle, out, commit, version] = args
-      stage(platform, bundle, out, commit, version ? { ...config(), version } : config())
-    } else if (task === 'check') gather(args[0], null, null, args[1])
-    else if (task === 'gather') gather(...args)
-    else if (task === 'newer') {
-      if (!isNewer(config().version, args[0])) throw new Error(`Version ${config().version} is not newer than the published ${args[0]}`)
-    } else if (task === 'updaters') console.log(updaters().join('\n'))
-    else if (task === 'latest') console.log(Object.values(latest(args[0], args[1]).platforms).map(one => one.url).join('\n'))
-    else throw new Error(`unknown task: ${task}`)
+    if (task !== 'stage') throw new Error(`unknown task: ${task}`)
+    stage(platform, bundle, out, commit, version ? { ...config(), version } : config())
   } catch (error) {
     console.error(error.message)
     process.exit(1)

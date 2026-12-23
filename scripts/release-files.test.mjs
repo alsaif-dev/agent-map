@@ -1,22 +1,20 @@
 // node --test scripts/release-files.test.mjs
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { gather, isNewer, latest, namesOf, PLATFORMS, stage, updaters } from './release-files.mjs'
+import { testKey } from './test-key.mjs'
+import { gather, isNewer, latest, namesOf, PLATFORMS, put, stage, updaters } from './release-files.mjs'
 
-const text = lines => Buffer.from(lines.join('\n')).toString('base64')
-const keyLine = id => Buffer.concat([Buffer.from('Ed'), Buffer.alloc(8, id), Buffer.alloc(32)]).toString('base64')
-const signature = (id, version) =>
-  text(['untrusted comment: s', keyLine(id), `trusted comment: timestamp:1\tfile:f\tversion:${version}`, 'x'])
+const key = testKey()
 const app = {
   productName: 'Agent Map',
   version: '2.0.0',
   plugins: {
     updater: {
-      pubkey: text(['untrusted comment: k', keyLine(1)]),
+      pubkey: key.pubkey,
       endpoints: ['https://github.com/o/r/releases/latest/download/latest.json'],
     },
   },
@@ -32,33 +30,33 @@ function installer(name) {
   return bytes
 }
 
-/** What GitHub's downloads and the local build leave. */
+/** What GitHub's downloads leave. */
 function made({ without, commit = 'abc', version = app.version } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'release-'))
-  const [downloads, built, release] = ['downloads', 'nsis', 'release'].map(name => join(root, name))
+  const [downloads, release] = ['downloads', 'release'].map(name => join(root, name))
+  mkdirSync(downloads)
   for (const platform of Object.keys(PLATFORMS)) {
-    const isLocal = platform === 'windows-x86_64'
-    const folder = isLocal ? built : join(downloads, `release-${platform}`)
-    mkdirSync(folder, { recursive: true })
     if (platform === without) continue
+    const folder = join(downloads, `release-${platform}`)
+    mkdirSync(folder)
     const sha256 = {}
     for (const name of namesOf(platform, app)) {
       const bytes = installer(name)
       writeFileSync(join(folder, name), bytes)
       sha256[name] = createHash('sha256').update(bytes).digest('hex')
     }
-    if (!isLocal) writeFileSync(join(folder, 'release.json'), JSON.stringify({ platform, commit, version, sha256 }))
+    writeFileSync(join(folder, 'release.json'), JSON.stringify({ platform, commit, version, sha256 }))
   }
-  return { root, downloads, built, release }
+  return { root, downloads, release }
 }
 
-const sign = (release, id = 1, version = app.version) => {
-  for (const name of updaters(app)) writeFileSync(join(release, `${name}.sig`), signature(id, version))
+const sign = (release, by = key, version = app.version) => {
+  for (const name of updaters(app)) writeFileSync(join(release, `${name}.sig`), by.signature(join(release, name), version))
 }
 
 test('latest.json names every platform, with its own file and signature', () => {
-  const { root, downloads, built, release } = made()
-  gather(downloads, built, release, 'abc', app)
+  const { root, downloads, release } = made()
+  put(gather(downloads, 'abc', app), release)
   sign(release)
   latest(release, undefined, app)
   const all = JSON.parse(readFileSync(join(release, 'latest.json'), 'utf8'))
@@ -74,26 +72,40 @@ test('latest.json names every platform, with its own file and signature', () => 
 test('a missing platform, another commit or another version stops it, by name', () => {
   for (const [how, said] of [
     [{ without: 'darwin-x86_64' }, /darwin-x86_64: not built on GitHub/],
-    [{ without: 'windows-x86_64' }, /windows-x86_64: .*x64-setup\.exe is missing/],
+    [{ without: 'windows-x86_64' }, /windows-x86_64: not built on GitHub/],
     [{ commit: 'old' }, /linux-x86_64: built from commit old, not abc/],
     [{ version: '1.9.0' }, /version 1\.9\.0, not 2\.0\.0/],
   ]) {
-    const { root, downloads, built, release } = made(how)
-    assert.throws(() => gather(downloads, built, release, 'abc', app), said)
-    // Told before anything is built here, all but what only the build here can lack.
-    if (how.without !== 'windows-x86_64') assert.throws(() => gather(downloads, null, null, 'abc', app), said)
+    const { root, downloads, release } = made(how)
+    assert.throws(() => gather(downloads, 'abc', app), said)
     rmSync(root, { recursive: true })
   }
 })
 
 test('no latest.json from a signature that is missing, of another key or of another version', () => {
-  const { root, downloads, built, release } = made()
-  gather(downloads, built, release, 'abc', app)
+  const { root, downloads, release } = made()
+  put(gather(downloads, 'abc', app), release)
   assert.throws(() => latest(release, undefined, app), /\.sig is missing/)
-  sign(release, 2)
+  sign(release, testKey(2))
   assert.throws(() => latest(release, undefined, app), /another key/)
-  sign(release, 1, '1.0.0')
+  sign(release, key, '1.0.0')
   assert.throws(() => latest(release, undefined, app), /not signed as version 2\.0\.0/)
+  rmSync(root, { recursive: true })
+})
+
+test('no latest.json from a signature that does not fit its file', () => {
+  const { root, downloads, release } = made()
+  put(gather(downloads, 'abc', app), release)
+  // The same id of a key, but another key.
+  sign(release, testKey(1))
+  assert.throws(() => latest(release, undefined, app), /does not fit/)
+  sign(release)
+  const [name] = namesOf('linux-x86_64', app)
+  const bytes = readFileSync(join(release, name))
+  bytes[1000] = 1
+  writeFileSync(join(release, name), bytes)
+  assert.throws(() => latest(release, undefined, app), /linux-x86_64: .*does not fit/)
+  assert.ok(!existsSync(join(release, 'latest.json')))
   rmSync(root, { recursive: true })
 })
 
@@ -105,14 +117,14 @@ test('a release has to be newer than the published one, number by number', () =>
   assert.throws(() => isNewer('1.1.0', 'nightly'), /nightly/)
 })
 
-test('an empty, short or wrong file is no release, built here or on GitHub', () => {
+test('an empty, short or wrong file is no release', () => {
   for (const platform of Object.keys(PLATFORMS)) {
     for (const name of namesOf(platform, app)) {
-      const { root, downloads, built } = made()
-      const file = join(platform === 'windows-x86_64' ? built : join(downloads, `release-${platform}`), name)
+      const { root, downloads } = made()
+      const file = join(downloads, `release-${platform}`, name)
       for (const bytes of [Buffer.alloc(0), installer(name).subarray(0, 1000), Buffer.alloc(600_000, 'x')]) {
         writeFileSync(file, bytes)
-        assert.throws(() => gather(downloads, built, join(root, 'release'), 'abc', app), new RegExp(`${platform}: `), name)
+        assert.throws(() => gather(downloads, 'abc', app), new RegExp(`${platform}: `), name)
       }
       rmSync(root, { recursive: true })
     }
@@ -120,15 +132,15 @@ test('an empty, short or wrong file is no release, built here or on GitHub', () 
 })
 
 test("a file that is not the one GitHub built is refused, and one with no SHA-256 told for it", () => {
-  const { root, downloads, built, release } = made()
+  const { root, downloads, release } = made()
   const folder = join(downloads, 'release-linux-x86_64')
   const [name] = namesOf('linux-x86_64', app)
   const bytes = installer(name)
   bytes[1000] = 1
   writeFileSync(join(folder, name), bytes)
-  assert.throws(() => gather(downloads, built, release, 'abc', app), /linux-x86_64: .*not the file GitHub built/)
+  assert.throws(() => gather(downloads, 'abc', app), /linux-x86_64: .*not the file GitHub built/)
   writeFileSync(join(folder, 'release.json'), JSON.stringify({ platform: 'linux-x86_64', commit: 'abc', version: app.version }))
-  assert.throws(() => gather(downloads, built, release, 'abc', app), /linux-x86_64: .*not the file GitHub built/)
+  assert.throws(() => gather(downloads, 'abc', app), /linux-x86_64: .*not the file GitHub built/)
   rmSync(root, { recursive: true })
 })
 

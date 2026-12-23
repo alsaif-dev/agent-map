@@ -40,7 +40,7 @@ at the next session:
 **Once:** make the signing key, outside the repository, and give it a password.
 
 ```
-cargo tauri signer generate -w <path outside the repository>\agent-map.key
+cargo tauri signer generate -w <path outside the repository>/agent-map.key
 ```
 
 Keep the key and its password, and back both up: installed copies take updates signed with this key
@@ -52,26 +52,28 @@ so it has to be replaced by hand once.
 
 1. Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and commit both with
    `Cargo.lock`.
-2. Push the commit to `main`. GitHub's **Bundles** workflow builds Windows on ARM, both Macs (both on an
-   Intel Mac) and Linux from it, with no key and publishing nothing.
-3. Run the script, on Windows x64. It asks for the key's password; `-Key <path>` says where the key is,
-   if not in `%USERPROFILE%\.tauri\agent-map.key`.
+2. Push the commit to `main`. GitHub's **Bundles** workflow builds Windows (x64 and ARM), both Macs (both
+   on an Intel Mac) and Linux from it, with no key and publishing nothing.
+3. Run the script, on Linux, macOS or Windows. It asks for the key's password; `--key <path>` says where
+   the key is, if not in `~/.tauri/agent-map.key`.
 
    ```
-   powershell -ExecutionPolicy Bypass -File scripts\release.ps1
+   node scripts/release.mjs
    ```
 
    It waits for GitHub's build of exactly that commit and downloads it, checks that the version numbers
-   agree and runs all the tests, builds Windows x64 without the key, then signs every system's update file
-   and writes one `latest.json`. It stops, saying why, where the commit is not the tip of `origin/main`, the
-   version is not newer than the latest published release, any system is missing or its file is not the one
-   GitHub built, or the folder changes while it builds. It needs `node`, `claude`, a signed-in `gh` (GitHub CLI) and no uncommitted changes.
+   agree and runs all the tests, then signs every system's update file, checks each signature against the
+   app's public key and writes one `latest.json`. It stops, saying why, where the commit is not the tip of
+   `origin/main`, the version is not newer than the latest published release, any system is missing or its
+   file is not the one GitHub built, or the folder changes while it runs. It needs Node 21 or later, `git`,
+   `cargo`, `claude`, a signed-in `gh` (GitHub CLI), a terminal and no uncommitted changes. The signing itself is
+   Tauri's CLI, fetched with `npx`.
 
-   Never type the password as part of a command: PowerShell saves commands to a history file, as plain
-   text.
+   The password is only ever typed at the script's prompt. Never make it part of a command: shells save
+   commands to a history file, as plain text.
 
 4. On GitHub, publish a release tagged `v<version>` with every file in
-   `src-tauri\target\release\bundle\release`. Do not mark it a pre-release: the app asks for the latest.
+   `src-tauri/target/release/bundle/release`. Do not mark it a pre-release: the app asks for the latest.
 
 A normal `cargo tauri build` needs no key. The macOS app is signed ad hoc and not notarized.
 
@@ -82,5 +84,5 @@ A normal `cargo tauri build` needs no key. The macOS app is signed ad hoc and no
     claude plugin test mod
 
 GitHub runs them all on Windows on every push to `main` and on pull requests. The **Bundles** workflow
-also runs the Rust tests where it builds Windows on ARM, the Intel Mac and Linux (not for Apple silicon,
+also runs the Rust tests where it builds Windows, the Intel Mac and Linux (not for Apple silicon,
 whose app it builds on an Intel Mac).
