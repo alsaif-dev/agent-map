@@ -2,7 +2,7 @@
 // Kept are only days, project and agent names, ids and numbers. `usd` is the estimated price, which
 // is what shares are told by; it is never shown.
 
-import { isShown, nameOf, tabName } from './model.js'
+import { isShown, nameOf, projectName } from './model.js'
 
 const DAY = 86_400_000
 const KEPT_DAYS = 366
@@ -46,7 +46,7 @@ const whoIs = kind => (kind && !isShown(kind) ? OTHERS : nameOf(kind || '') || '
  */
 function lookAt(session, before, now, added) {
   const startedAt = session.startedAt ?? 0
-  const project = tabName(session)
+  const project = projectName(session)
   const add = (who, usd, tokens = 0) => {
     if (usd > SLACK || tokens > 0) added.push({ project, who, usd: Math.max(0, usd), tokens })
   }

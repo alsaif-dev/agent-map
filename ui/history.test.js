@@ -58,6 +58,11 @@ test('hidden agents are one row, and no usage is skipped', () => {
   assert.equal(additions({}, 0, [session(undefined, [hidden]), session(5, [], { isPartial: null })], NOW).added.length, 0)
 })
 
+test('sessions that share a folder count to one project, whatever their tabs are called', () => {
+  const history = after([session(10), session(4, [], { sessionId: 'n', title: 'General Things' })])
+  assert.deepEqual(summaryOf(history, { period: 1, project: '' }, NOW).projects, ['shop'])
+})
+
 test('usage goes to the day it was seen and to its project, and old days go', () => {
   let history = record(emptyHistory(NOW), [session(10)], NOW)
   history = record(history, [session(14), session(1, [run('a', 1)], { sessionId: 'n', cwd: 'C:\\x\\scratch-workspaces\\y\\scratch-2026', title: 'A chat' })], NOW + DAY)

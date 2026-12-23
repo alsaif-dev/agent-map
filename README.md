@@ -48,8 +48,8 @@ right folder filled in:
 
 ## What you see
 
-- Each open session has a tab with its project folder's name. With no folder it has the session's name
-  from the Claude desktop app.
+- Each open session has a tab with its project folder's name. With no folder, or when another open
+  session's folder has the same name, it has the session's name from the Claude desktop app.
 - Claude is the main station, and each group of agents has its color. A line runs to an agent only
   while it is in use, and trains run on it while it works. Click an agent for what it is for, its
   finished tasks and what it handed back.
@@ -117,8 +117,9 @@ when no session is open), and that command behaves as Claude Code does.
   is recorded under its session's name, which may echo what you first asked.
 
 The app also reads your agent files in `.claude\agents` (yours and the project's) and, for a session
-with no project folder, its name from the transcript in `.claude\projects`. Its own settings, window
-places and the list of agents are kept by WebView2 in `%LOCALAPPDATA%\local.agent-map`.
+with no project folder or one whose folder's name another open session shares, its name from the
+transcript in `.claude\projects`. Its own settings, window places and the list of agents are kept by
+WebView2 in `%LOCALAPPDATA%\local.agent-map`.
 
 **When it is removed:** a session's file goes when the session closes; one left behind by a crash is
 removed by the app after a day. History is kept for 366 days. A history file that could not be read is

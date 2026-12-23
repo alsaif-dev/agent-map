@@ -5,7 +5,7 @@ import { test } from 'node:test'
 // What an earlier look remembered of this agent.
 const SEEN = JSON.stringify({ tester: { model: 'claude-sonnet-5-6', effort: 'low', at: 1 } })
 globalThis.localStorage = { getItem: key => (key === 'seen' ? SEEN : null), setItem: () => {} }
-const { folderName, tabName, miniOf, claudeOf, claudeShare, contextOf, groupsOf, metersOf, sessionFrom, tokensOf } = await import('./model.js')
+const { folderName, projectName, tabName, miniOf, claudeOf, claudeShare, contextOf, groupsOf, metersOf, sessionFrom, tokensOf } = await import('./model.js')
 const { cleanSession } = await import('./clean.js')
 const { alertsOf } = await import('./alerts.js')
 const { emptyHistory, record } = await import('./history.js')
@@ -231,10 +231,17 @@ test('a tab is named after its folder, and a temporary folder says there is none
   assert.equal(folderName('C:\\work\\scratch-pad'), 'scratch-pad')
 })
 
+test('a tab told a name has it, and its project is still the folder', () => {
+  // Told only where the folder's name does not tell the open sessions apart.
+  const shop = 'C:\\Users\\me\\shop'
+  assert.equal(tabName({ cwd: shop, title: ' General Things ' }), 'General Things')
+  assert.equal(projectName({ cwd: shop, title: 'General Things' }), 'shop')
+  for (const title of [undefined, ' ']) assert.equal(tabName({ cwd: shop, title }), 'shop')
+})
+
 test('a session with no folder is named as in the sidebar, where it has a name there', () => {
   const cwd = 'C:\\x\\scratch-workspaces\\a\\b\\scratch-2026-12-22-19cccf'
-  assert.equal(tabName({ cwd: 'C:\\Users\\me\\shop', title: 'Other' }), 'shop')
-  assert.equal(tabName({ cwd, title: ' Agents system study ' }), 'Agents system study')
+  for (const nameIt of [tabName, projectName]) assert.equal(nameIt({ cwd, title: ' Agents system study ' }), 'Agents system study')
   assert.equal(tabName({ cwd }), 'No folder')
   assert.equal(tabName({ cwd, title: '  ' }), 'No folder')
 })

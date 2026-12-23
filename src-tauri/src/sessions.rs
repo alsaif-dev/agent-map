@@ -50,7 +50,8 @@ pub struct View {
     pub is_stale: bool,
     /// What each of the person's own agents is set to, by name.
     pub settings: HashMap<String, Settings>,
-    /// Its name in the desktop app's sidebar, looked up only where there is no project folder.
+    /// Its name in the desktop app's sidebar, looked up only where there is no project folder, or
+    /// where another open session's folder has the same name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
 }
@@ -169,6 +170,11 @@ fn is_scratch(cwd: &str) -> bool {
         && before.iter().take(before.len().saturating_sub(1)).skip(1).any(|part| *part == "scratch-workspaces")
 }
 
+/// The name a folder's tab would have, in one case, as Windows takes both for the same.
+fn folder_key(cwd: &str) -> Option<String> {
+    cwd.split(['/', '\\']).rfind(|part| !part.is_empty()).map(str::to_lowercase)
+}
+
 /// Letters, digits and hyphens only, so that an id can never make another path.
 fn is_id(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
@@ -213,19 +219,27 @@ impl Reader {
         self.last = seen;
 
         let own = settings_in(&self.agents);
-        let mut views: Vec<View> = self
+        let open: Vec<(&Session, &str)> = self
             .last
             .values()
             .filter(|session| now.saturating_sub(session.updated_at) < GONE_MS)
-            .map(|session| {
-                let cwd = session.facts.get("cwd").and_then(Value::as_str).unwrap_or_default();
+            .map(|session| (session, session.facts.get("cwd").and_then(Value::as_str).unwrap_or_default()))
+            .collect();
+        let mut named: HashMap<String, usize> = HashMap::new();
+        for key in open.iter().filter_map(|(_, cwd)| folder_key(cwd)) {
+            *named.entry(key).or_default() += 1;
+        }
+        let mut views: Vec<View> = open
+            .into_iter()
+            .map(|(session, cwd)| {
                 // A project's agent stands in for the person's of its name.
                 let mut settings = own.clone();
                 if !cwd.is_empty() {
                     settings.extend(settings_in(&Path::new(cwd).join(".claude/agents")));
                 }
                 let id = &session.session_id;
-                let title = if is_scratch(cwd) && is_id(id) {
+                let is_shared = folder_key(cwd).is_some_and(|key| named[&key] > 1);
+                let title = if (is_scratch(cwd) || is_shared) && is_id(id) {
                     self.titles.entry(id.clone()).or_default().look(&self.projects, id, now)
                 } else {
                     None
@@ -500,6 +514,29 @@ mod tests {
         append(&transcript, &(long[MAX_LINE + 10..].to_string() + &custom("After")));
         assert_eq!(title(&mut reader).as_deref(), Some("After"));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn open_sessions_with_folders_of_one_name_are_looked_up() {
+        let (root, _, mut reader) = titled("shared", "abc-1", r"C:\work\Shop", custom("Fix the cart").as_bytes());
+        assert_eq!(title(&mut reader), None);
+        fs::write(root.join("projects/one/abc-2.jsonl"), custom("General Things")).unwrap();
+        let second = |cwd: &str, updated: u64| {
+            let session = serde_json::json!({ "sessionId": "abc-2", "startedAt": 2, "updatedAt": updated, "cwd": cwd });
+            fs::write(root.join("sessions/b.json"), session.to_string()).unwrap();
+        };
+        let mut titles = |now: u64| reader.read(now).unwrap().into_iter().map(|view| view.title).collect::<Vec<_>>();
+        let both = [Some("Fix the cart".to_string()), Some("General Things".to_string())];
+        for cwd in [r"C:\work\Shop", r"c:\work\shop\", "D:/other/shop"] {
+            second(cwd, 1_000);
+            assert_eq!(titles(1_000), both, "{cwd}");
+        }
+        second(r"C:\work\blog", 1_000);
+        assert_eq!(titles(1_000), [None, None]);
+        // One that has gone shares nothing.
+        second(r"C:\work\Shop", 1_000 + GONE_MS);
+        assert_eq!(titles(1_000 + GONE_MS), [None]);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

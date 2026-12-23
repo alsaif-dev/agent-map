@@ -115,8 +115,14 @@ export function folderName(path) {
   return path.split(/[\\/]/).filter(Boolean).pop() || 'Session'
 }
 
-/** A tab's name: the folder's, or where there is none the session's own from the desktop app's sidebar. */
-export function tabName({ cwd, title }) {
+/**
+ * A tab's name: the session's own from the desktop app's sidebar where it is told, which is only where the
+ * folder's name does not tell the open sessions apart (src-tauri/src/sessions.rs). Else the folder's.
+ */
+export const tabName = ({ cwd, title }) => title?.trim() || folderName(cwd)
+
+/** What its usage counts to: the folder's name, or where there is no folder the session's own. */
+export function projectName({ cwd, title }) {
   const folder = folderName(cwd)
   return folder === 'No folder' ? title?.trim() || folder : folder
 }
