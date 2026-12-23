@@ -48,7 +48,7 @@ At the bottom is Claude's context, what fills it and where it compacts, beside y
   <img src="docs/agent.png" width="880" alt="Click an agent: what it is for, the task it is on and for how long, what it is doing, how full its context is, and its finished tasks with what it reported back.">
 </p>
 
-Your own agents are read from `.claude/agents`, so a new one shows up by itself. Built-in and plugin agents appear once a session has offered them, and the settings let you pick which plugins' agents to show.
+Your own agents are read from `.claude/agents`, so a new one shows up by itself. Built-in and plugin agents appear once a session has offered them, and the settings let you pick which plugins' agents to show. Where the map would get too small to read, the plugin agents not used in the session fold into one row.
 
 ## Who used what
 

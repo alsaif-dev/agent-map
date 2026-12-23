@@ -431,6 +431,24 @@ export function groupsOf(session, now) {
     .filter(group => group.agents.length > 0)
 }
 
+/** Whether an agent has done nothing in this session: none of its tasks runs or has ended. */
+const isUnused = agent => agent.active.length === 0 && agent.past.length === 0
+
+/**
+ * The groups without the unused plugins' agents, which are folded away where the map gets too small to read,
+ * and how many those are. Their group stays, for the row that stands for them.
+ */
+export function foldOf(groups) {
+  let count = 0
+  const rest = groups.map(group => {
+    if (group.line !== 'other') return group
+    const agents = group.agents.filter(agent => !isUnused(agent))
+    count += group.agents.length - agents.length
+    return { ...group, agents }
+  })
+  return { groups: rest, count }
+}
+
 /** The mini view's sessions: each with something going on, Claude's or an agent's, and its agents. */
 export function miniOf(sessions, now) {
   return sessions

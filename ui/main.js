@@ -1,7 +1,7 @@
 import { alertsOf } from './alerts.js'
 import { drawConnect, emptyNotice, heardSession, look as lookAtClaude } from './connect.js'
 import { dayOf, emptyHistory, record, summaryOf } from './history.js'
-import { fit, SPARE, zoom } from './layout.js'
+import { fit, FOLD, SPARE, toggleFold, zoom } from './layout.js'
 import { drawLines, pace } from './lines.js'
 import {
   claudeOf,
@@ -101,10 +101,13 @@ function drawMeters(meters) {
 
 function drawTabs() {
   const nav = $('#sessions')
+  const page = document.documentElement
+  const scrolled = page.scrollTop
+  let focused
   const key = JSON.stringify(sessions.map(one => [one.sessionId, tabName(one)]))
   if (nav.dataset.key !== key) {
     nav.dataset.key = key
-    const focused = nav.contains(document.activeElement) ? document.activeElement.dataset.id : undefined
+    focused = nav.contains(document.activeElement) ? document.activeElement.dataset.id : undefined
     nav.replaceChildren(
       ...sessions.map(session => {
         const { sessionId } = session
@@ -122,7 +125,6 @@ function drawTabs() {
     )
     // Up to this many, all are shown whatever rows they take.
     nav.classList.toggle('is-many', sessions.length > 8)
-    if (focused) [...nav.children].find(tab => tab.dataset.id === focused)?.focus()
   }
   for (const tab of nav.children) {
     const session = sessions.find(one => one.sessionId === tab.dataset.id)
@@ -134,7 +136,23 @@ function drawTabs() {
       tab.scrollIntoView({ block: 'nearest' })
     }
   }
+  // After the current one, so that the focused is the one in sight.
+  const again = focused && [...nav.children].find(tab => tab.dataset.id === focused)
+  if (again) {
+    again.focus({ preventScroll: true })
+    again.scrollIntoView({ block: 'nearest' })
+  }
+  // Scrolling into view is for the tabs' rows, and would take a map that scrolls to its top.
+  if (page.scrollTop !== scrolled) page.scrollTop = scrolled
 }
+
+/** Stands for the agents folded away; ui/layout.js says how many, and places it. */
+const more = el('button', 'more')
+more.onclick = () => {
+  toggleFold()
+  draw()
+}
+boxes.set(FOLD, more)
 
 function boxOf({ id, name }) {
   if (!boxes.has(id)) {
@@ -397,16 +415,19 @@ function draw() {
     drawMeters(metersOf(session, sessions, Date.now()))
   }
   agents.forEach(drawBox)
-  // What the size of anything hangs on; the running times are left out.
   const isCalm = sessions.every(one => groupsOf(one, Date.now()).flatMap(group => group.agents).filter(agent => agent.isOnline).length <= SPARE)
+  // What the size of anything hangs on; the running times are left out.
+  const notice = $('#notice').textContent
+  const failed = Boolean(session?.failed)
   const shown = [
-    $('#notice').textContent,
-    Boolean(session?.failed),
+    notice,
+    failed,
     sessions.map(one => [tabName(one), claudeOf(one).state]),
     $('#meters .limits').children.length,
     groups.map(group => [group.line, group.agents.map(one => [one.id, one.isOnline])]),
   ]
-  fit(groups, boxes, shown, isCalm)
+  // A fold made for what stands above the map goes as that does. Not the tabs' states, which come and go.
+  fit(groups, boxes, shown, isCalm, [chosen, notice, failed, sessions.map(tabName)])
   drawLines(groups, zoom)
   drawDetail(agents.find(agent => agent.id === opened))
 }

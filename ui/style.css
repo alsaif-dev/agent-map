@@ -441,6 +441,27 @@ button {
 .agent .name {
   font: 600 16px/1.25 var(--sign);
 }
+/* The row for the agents folded away: a box as quiet as theirs. */
+.more {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  color: var(--soft);
+  background: var(--plate);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+.agent + .more {
+  margin-top: 4px;
+}
+/* On while ui/layout.js measures the map as if nobody were at work. */
+.is-idle .agent .foot,
+.is-idle .agent .task {
+  display: none;
+}
+.is-idle .agent.is-online > button {
+  padding-block: 6px;
+}
 .agent .name,
 .agent .model,
 #app .action,
@@ -669,8 +690,12 @@ button {
 .is-compact .agent > button {
   padding-block: 3px 4px !important;
 }
-.is-compact .agent + .agent {
+.is-compact .agent + .agent,
+.is-compact .agent + .more {
   margin-top: 3px;
+}
+.is-compact .more {
+  padding-block: 3px 4px;
 }
 .is-compact .group + .group {
   margin-top: 12px;
