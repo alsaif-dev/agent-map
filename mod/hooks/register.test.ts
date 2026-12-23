@@ -160,7 +160,8 @@ test('only the main loop makes Claude busy', async ($, on) => {
 
 test('writes on a change or every five seconds, and follows a /clear until the end', async ($, on) => {
   let id = 's-1'
-  const { clock, files, shared } = engine(on, () => [agent({})], () => id)
+  // A home that is absolute on macOS and Linux, and rooted on Windows, where the engine puts a drive before it.
+  const { clock, files, shared } = engine(on, () => [agent({})], () => id, undefined, { HOME: '/home' })
   await $.session.start(START)
   await clock.advance(1_000)
   const at = shared().updatedAt
@@ -174,7 +175,7 @@ test('writes on a change or every five seconds, and follows a /clear until the e
   expect(files.size).toBe(0)
   id = 's-2'
   await clock.advance(1_000)
-  expect([...files.keys()]).toEqual(['C:/home/.agent-map/sessions/s-2.json'])
+  expect([...files.keys()].map(file => file.replace(/^[a-z]:/i, ''))).toEqual(['/home/.agent-map/sessions/s-2.json'])
 
   await $.session.end({ reason: 'other', sessionId: 's-2', resume: { id: 's-2' } })
   await clock.advance(10_000)
