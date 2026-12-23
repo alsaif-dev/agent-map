@@ -75,6 +75,8 @@ fn check_failure(error: Error) -> Failure {
     let kind = match &error {
         // Any answer that is no success: a 404, but also a busy server's or a proxy's.
         Error::ReleaseNotFound => "unpublished",
+        // A newer one, with nothing for this system.
+        Error::TargetNotFound(_) | Error::TargetsNotFound(_) | Error::UnsupportedOs => "noBuild",
         Error::Reqwest(cause) if !cause.is_decode() => "offline",
         _ => "unreadable",
     };
@@ -171,7 +173,8 @@ pub async fn update_check(
     Ok(version)
 }
 
-/// Installs what the last check found. On Windows the app ends here, and the installer opens it again.
+/// Installs what the last check found. On Windows the app ends here, and the installer opens it again;
+/// elsewhere the program is replaced, and the app starts it.
 #[tauri::command]
 pub async fn update_install(
     app: AppHandle,
@@ -194,7 +197,11 @@ pub async fn update_install(
     });
     hand_over(&app.state::<history::Store>(), || {
         update.install(bytes).map_err(|error| error.to_string())
-    })
+    })?;
+    if !cfg!(windows) {
+        app.restart();
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -238,12 +245,22 @@ mod tests {
         base
     }
 
+    /// latest.json's name for this system, as the updater makes it.
+    fn system() -> String {
+        let os = if cfg!(target_os = "macos") {
+            "darwin"
+        } else {
+            std::env::consts::OS
+        };
+        format!("{os}-{}", std::env::consts::ARCH)
+    }
+
     /// A release of `version`, whose installer holds `file`.
     fn release(version: &'static str, file: &'static str) -> String {
         serve(move |path, base| match path {
             "/latest.json" => {
                 let one = json!({ "signature": SIGNATURE, "url": format!("{base}/setup.exe") });
-                let all = json!({ "version": version, "platforms": { "windows-x86_64": one } });
+                let all = json!({ "version": version, "platforms": { system(): one } });
                 (200, all.to_string())
             }
             "/setup.exe" if !file.is_empty() => (200, file.into()),
@@ -300,6 +317,20 @@ mod tests {
         assert_eq!(found(&release("1.0.1", FILE)), Ok(Some("1.0.1".into())));
         assert_eq!(found(&release("1.0.0", FILE)), Ok(None));
         assert_eq!(found(&release("0.9.9", FILE)), Ok(None));
+    }
+
+    #[test]
+    fn a_release_with_nothing_for_this_system_says_so() {
+        let release = |version: &'static str| {
+            serve(move |_, base| {
+                let one = json!({ "signature": SIGNATURE, "url": format!("{base}/setup.exe") });
+                let all = json!({ "version": version, "platforms": { "other-x86_64": one } });
+                (200, all.to_string())
+            })
+        };
+        assert_eq!(found(&release("9.9.9")), Err("noBuild"));
+        // Nothing newer is nothing to have a build of.
+        assert_eq!(found(&release("1.0.0")), Ok(None));
     }
 
     #[test]

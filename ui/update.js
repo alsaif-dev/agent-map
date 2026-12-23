@@ -5,6 +5,7 @@ const BUSY = new Set(['checking', 'downloading', 'installing'])
 const FAILURES = {
   offline: 'Could not reach GitHub. Check your internet connection.',
   unreadable: 'The update information could not be read.',
+  noBuild: 'There is a newer version, but none for this computer. Nothing was installed.',
   download: 'The download failed. Nothing was installed.',
   signature: "The update's signature was refused. Nothing was installed.",
   noKey: 'This copy of Agent Map has no signing key, so it cannot install updates. Nothing was installed.',
