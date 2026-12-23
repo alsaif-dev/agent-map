@@ -1,0 +1,41 @@
+name: Report a problem
+description: Something in Agent Map does not work or looks wrong
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong?
+      description: What you did, what you expected and what happened. A screenshot helps, but it shows your project names and tasks, so hide what is private.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options:
+        - Windows 11
+        - Windows 10
+        - Windows 11 on ARM
+        - Mac, Apple silicon
+        - Mac, Intel
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: details
+    attributes:
+      label: System version
+      placeholder: macOS 15.2, or Ubuntu 24.04 with GNOME on Wayland
+  - type: input
+    id: version
+    attributes:
+      label: Agent Map version
+      description: At the bottom of the settings.
+      placeholder: 1.1.0
+    validations:
+      required: true
+  - type: input
+    id: claude
+    attributes:
+      label: Claude Code version
+      description: What `claude --version` prints.
