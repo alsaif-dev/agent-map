@@ -8,7 +8,8 @@ if (-not $cargo) { $cargo = "$env:USERPROFILE\.cargo\bin\cargo.exe" }
 
 node "$PSScriptRoot\check-versions.mjs"
 if ($LASTEXITCODE -ne 0) { Write-Host 'FAILED: see the message above. Nothing was built.'; exit 1 }
-$claude = (Get-Command claude -ErrorAction SilentlyContinue).Source
+# A program or a .cmd: an npm install has a claude.ps1 too, which cannot be started as one.
+$claude = (Get-Command claude -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 if (-not $claude) { Write-Host 'FAILED: claude was not found, so the mod cannot be tested. Nothing was built.'; exit 1 }
 
 # Side by side, each into files of its own, shown where it fails.
