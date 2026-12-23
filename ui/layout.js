@@ -1,5 +1,7 @@
 // Places the boxes, and sizes the whole map to fit the window with nothing to scroll.
 
+import { rectOf } from './rect.js'
+
 const MAX_COLUMNS = 6
 /** Room for a long name, its model and effort, what it used and its running time on one row. */
 const MIN_COLUMN = 450
@@ -76,7 +78,7 @@ function roomFor(isCompact) {
 function fits(size, room = 0) {
   app.style.zoom = size
   app.style.minHeight = ''
-  const isFit = app.getBoundingClientRect().height + room * size <= innerHeight
+  const isFit = rectOf(app).height + room * size <= innerHeight
   // Fills the window, so what belongs at its bottom is there.
   app.style.minHeight = `${Math.floor(innerHeight / size)}px`
   return isFit

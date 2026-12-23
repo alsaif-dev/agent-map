@@ -21,6 +21,7 @@ import {
 } from './model.js'
 import { initPalettes } from './palettes.js'
 import { drawPlugins, initPlugins } from './plugins.js'
+import { rectOf } from './rect.js'
 import { words } from './system.js'
 import { initUpdates } from './update.js'
 
@@ -663,7 +664,7 @@ async function setAutostart() {
 }
 
 function placePanel() {
-  const top = Math.max(8, $('#settings').getBoundingClientRect().bottom + 6)
+  const top = Math.max(8, rectOf($('#settings')).bottom + 6)
   panel.style.top = `${top}px`
   panel.style.maxHeight = `${innerHeight - top - 8}px`
 }

@@ -1,5 +1,7 @@
 // Draws and moves the lines between the boxes, from where the boxes are.
 
+import { rectOf } from './rect.js'
+
 const NS = 'http://www.w3.org/2000/svg'
 const BEND = 8
 /** Lines run beside their boxes, in the window's margin or between two columns: this much of it is theirs. */
@@ -60,22 +62,22 @@ function toStop(from, stop) {
 
 export function drawLines(groups, zoom) {
   const used = new Set()
-  const base = map.getBoundingClientRect()
+  const base = rectOf(map)
   // The page measures in the window's pixels, and the drawing is in the map's own.
   const x = at => (at - base.left) / zoom
   const y = at => (at - base.top) / zoom
-  const claude = document.getElementById('claude').getBoundingClientRect()
+  const claude = rectOf(document.getElementById('claude'))
   const [left, top] = [x(claude.left), y(claude.bottom)]
   const bus = top + 13
   const stops = new Map()
 
   for (const box of document.querySelectorAll('.agent')) {
     const section = box.closest('.group')
-    const name = box.querySelector('.name').getBoundingClientRect()
+    const name = rectOf(box.querySelector('.name'))
     // A lower section's line runs outside those above it, so that none cross. One with no line takes no room.
     const busy = [...section.parentNode.children].filter(one => one.querySelector('.is-online'))
     const lane = Math.max(0, busy.indexOf(section))
-    const edge = x(box.getBoundingClientRect().left)
+    const edge = x(rectOf(box).left)
     // The lane nearest the boxes is for lines to another section, clear of the trunks.
     const step = Math.min(LANE, GUTTER / (busy.length + 1))
     const trunk = edge - step * (lane + 2)
