@@ -24,10 +24,18 @@ const write = () => {
 write()
 const writing = setInterval(write, 1000)
 
+const isLinux = process.platform === 'linux'
+const desktop = isLinux && spawn('openbox', { stdio: 'inherit' })
 const app = spawn('src-tauri/target/release/agent-map', { stdio: 'inherit', env: { ...process.env, USERPROFILE: home } })
 let ended = null
 app.on('error', error => (ended = String(error)))
 app.on('exit', (code, signal) => (ended = `exit ${code ?? signal}`))
+
+/** What windows there are, for when the picture is empty. */
+const windows = () =>
+  console.log(isLinux
+    ? execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' })
+    : execFileSync('ps', ['-axo', 'pid,pcpu,state,comm'], { encoding: 'utf8' }).split('\n').filter(line => /agent-map|WebKit/.test(line)).join('\n'))
 
 const wait = ms => new Promise(done => setTimeout(done, ms))
 const picture = name =>
@@ -36,9 +44,10 @@ const picture = name =>
     : execFileSync('import', ['-window', 'root', `pictures/${name}.png`])
 for (const name of ['first', 'later']) {
   await wait(10_000)
-  try { picture(name) } catch (error) { console.log(`No picture: ${error.message}`) }
+  try { windows(); picture(name) } catch (error) { console.log(`No picture: ${error.message}`) }
 }
 clearInterval(writing)
 console.log(ended ? `The app ended by itself: ${ended}` : 'The app was still open after 20 seconds.')
 app.kill()
+if (desktop) desktop.kill()
 process.exit(ended ? 1 : 0)
