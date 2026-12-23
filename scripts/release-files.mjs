@@ -6,6 +6,7 @@
 //   node scripts/release-files.mjs updaters            the files of a release folder that are to be signed
 //   node scripts/release-files.mjs latest <release folder> [address the files are at]
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,6 +33,26 @@ export function namesOf(platform, { productName, version }) {
   return [updater, also].filter(Boolean).map(name)
 }
 
+const sha256 = file => createHash('sha256').update(readFileSync(file)).digest('hex')
+
+/** Below any installer's size: an empty or cut-off file is not signed. */
+const SMALLEST = 500_000
+
+/** Whether a file of this name is what its name says, by the bytes its kind of file has. */
+const KINDS = {
+  '.exe': bytes => bytes.toString('latin1', 0, 2) === 'MZ',
+  '.tar.gz': bytes => bytes[0] === 0x1f && bytes[1] === 0x8b,
+  '.AppImage': bytes => bytes.toString('latin1', 0, 4) === '\x7fELF' && bytes.toString('latin1', 8, 10) === 'AI',
+  // A disk image ends with a 512-byte trailer.
+  '.dmg': bytes => bytes.toString('latin1', bytes.length - 512, bytes.length - 508) === 'koly',
+}
+
+function isInstaller(file) {
+  const bytes = readFileSync(file)
+  const [, is] = Object.entries(KINDS).find(([end]) => file.endsWith(end))
+  return bytes.length >= SMALLEST && is(bytes)
+}
+
 /** Puts one platform's files, under their release names, with the commit they were made from. */
 export function stage(platform, bundle, out, commit, app = config()) {
   const { updater, also } = PLATFORMS[platform]
@@ -44,7 +65,8 @@ export function stage(platform, bundle, out, commit, app = config()) {
     })
   } else copyFileSync(join(bundle, updater[0], packed), join(out, packed))
   if (also) copyFileSync(join(bundle, also[0], image), join(out, image))
-  writeFileSync(join(out, 'release.json'), `${JSON.stringify({ platform, commit, version: app.version })}\n`)
+  const told = Object.fromEntries(namesOf(platform, app).map(name => [name, sha256(join(out, name))]))
+  writeFileSync(join(out, 'release.json'), `${JSON.stringify({ platform, commit, version: app.version, sha256: told })}\n`)
 }
 
 /**
@@ -66,6 +88,7 @@ export function gather(downloads, built, release, commit, app = config()) {
   for (const platform of Object.keys(PLATFORMS)) {
     if (platform === LOCAL && !built) continue
     let folder = built
+    let told
     if (platform !== LOCAL) {
       const one = stamped.get(platform)
       if (!one) {
@@ -75,10 +98,14 @@ export function gather(downloads, built, release, commit, app = config()) {
       if (one.commit !== commit) wrong.push(`${platform}: built from commit ${one.commit}, not ${commit}`)
       if (one.version !== app.version) wrong.push(`${platform}: version ${one.version}, not ${app.version}`)
       folder = one.folder
+      told = one.sha256 ?? {}
     }
     for (const name of namesOf(platform, app)) {
-      if (existsSync(join(folder, name))) copies.push([join(folder, name), name])
-      else wrong.push(`${platform}: ${name} is missing`)
+      const file = join(folder, name)
+      if (!existsSync(file)) wrong.push(`${platform}: ${name} is missing`)
+      else if (!isInstaller(file)) wrong.push(`${platform}: ${name} is empty, cut off or no file of its kind`)
+      else if (told && told[name] !== sha256(file)) wrong.push(`${platform}: ${name} is not the file GitHub built`)
+      else copies.push([file, name])
     }
   }
   if (wrong.length) throw new Error(`The release is not whole:\n${wrong.join('\n')}`)
