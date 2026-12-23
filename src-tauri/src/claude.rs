@@ -476,17 +476,30 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Brings the copy `own_folder` names up to this version; on Windows there is none.
 pub fn keep_copy(app: &tauri::AppHandle) -> Result<(), String> {
+    let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
+    copy_from(&resources)
+}
+
+fn copy_from(resources: &Path) -> Result<(), String> {
     if cfg!(windows) {
         return Ok(());
     }
-    let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
-    let own = own_folder(&resources);
+    let own = own_folder(resources);
     copy(&resources.join("claude"), Path::new(&own))
         .map_err(|e| format!("could not copy the plugin to {own}: {e}"))
 }
 
+/// For `--connect`: what the Connect button does, with no window.
+pub fn connect_unseen(package: &tauri::PackageInfo) -> Result<(), String> {
+    let resources = tauri::utils::platform::resource_dir(package, &tauri::Env::default())
+        .map_err(|e| e.to_string())?;
+    copy_from(&resources)?;
+    let claude = find().ok_or("Claude Code was not found")?;
+    connect(&claude, &own_folder(&resources))
+}
+
 /// For `--disconnect`, run by the Windows uninstaller: only what points at this app's own copy, which is
-/// about to go. On Windows the resources are beside the exe.
+/// about to go. On Windows the resources are beside the exe; elsewhere `own_folder` asks for none.
 pub fn disconnect_own() -> Result<(), String> {
     let exe = env::current_exe().map_err(|e| e.to_string())?;
     let own = own_folder(exe.parent().ok_or("the app is in no folder")?);

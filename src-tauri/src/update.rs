@@ -2,6 +2,7 @@
 //! download must be signed with are in tauri.conf.json.
 
 use std::{
+    path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         Mutex,
@@ -188,8 +189,27 @@ pub async fn update_install(
         .map_err(|e| Failure::new("install", e))?
         .clone()
         .ok_or_else(|| Failure::new("install", "no update has been found"))?;
-    let tell = |one| drop(progress.send(one));
-    let bytes = fetch(&app, update.clone(), tell).await?;
+    put_on(&app, update, |one| drop(progress.send(one))).await
+}
+
+/// macOS replaces an app only where it lasts: not on the mounted download, and not at the passing path it
+/// runs a quarantined one from.
+fn is_in_applications(program: &Path) -> bool {
+    program.to_string_lossy().contains("/Applications/")
+}
+
+/// Downloads, checks and installs it. Where that works, the app ends and the new one starts.
+async fn put_on(
+    app: &AppHandle,
+    update: Update,
+    mut tell: impl FnMut(Progress),
+) -> Result<(), Failure> {
+    if cfg!(target_os = "macos")
+        && !std::env::current_exe().is_ok_and(|program| is_in_applications(&program))
+    {
+        return Err(Failure::new("moveFirst", "the app is not in Applications"));
+    }
+    let bytes = fetch(app, update.clone(), &mut tell).await?;
     tell(Progress {
         done: bytes.len() as u64,
         total: Some(bytes.len() as u64),
@@ -202,6 +222,25 @@ pub async fn update_install(
         app.restart();
     }
     Ok(())
+}
+
+/// For `--update`: the check and the button's press, with nothing to press.
+pub async fn unseen(app: AppHandle) {
+    let done = match look(&app).await {
+        Ok(Some(update)) => {
+            println!("installing {}", update.version);
+            put_on(&app, update, |_| {}).await
+        }
+        Ok(None) => {
+            println!("no newer version");
+            Ok(())
+        }
+        Err(failure) => Err(failure),
+    };
+    if let Err(failure) = done {
+        eprintln!("could not update: {} ({})", failure.kind, failure.detail);
+        app.exit(1);
+    }
 }
 
 #[cfg(test)]
@@ -317,6 +356,24 @@ mod tests {
         assert_eq!(found(&release("1.0.1", FILE)), Ok(Some("1.0.1".into())));
         assert_eq!(found(&release("1.0.0", FILE)), Ok(None));
         assert_eq!(found(&release("0.9.9", FILE)), Ok(None));
+    }
+
+    #[test]
+    fn macos_replaces_the_app_only_in_applications() {
+        let is = |path: &str| is_in_applications(Path::new(path));
+        assert!(is("/Applications/Agent Map.app/Contents/MacOS/agent-map"));
+        assert!(is(
+            "/Users/me/Applications/Agent Map.app/Contents/MacOS/agent-map"
+        ));
+        assert!(!is(
+            "/Volumes/Agent Map/Agent Map.app/Contents/MacOS/agent-map"
+        ));
+        assert!(!is(
+            "/private/var/folders/a/T/AppTranslocation/b/d/Agent Map.app/Contents/MacOS/agent-map"
+        ));
+        assert!(!is(
+            "/Users/me/Downloads/Agent Map.app/Contents/MacOS/agent-map"
+        ));
     }
 
     #[test]

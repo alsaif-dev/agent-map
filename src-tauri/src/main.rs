@@ -124,16 +124,30 @@ fn show(app: &tauri::AppHandle) {
     }
 }
 
+fn is_asked(flag: &str) -> bool {
+    std::env::args_os().any(|argument| argument == flag)
+}
+
+/// The exit code for what a flag asked for.
+fn code(what: &str, done: Result<(), String>) -> i32 {
+    match done {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("could not {what}: {error}");
+            1
+        }
+    }
+}
+
 fn main() {
+    let context = tauri::generate_context!();
     // Before the single window: the uninstaller's run is not handed over to an open one.
-    if std::env::args_os().any(|argument| argument == "--disconnect") {
-        std::process::exit(match claude::disconnect_own() {
-            Ok(()) => 0,
-            Err(error) => {
-                eprintln!("could not disconnect: {error}");
-                1
-            }
-        });
+    if is_asked("--disconnect") {
+        std::process::exit(code("disconnect", claude::disconnect_own()));
+    }
+    if is_asked("--connect") {
+        let done = claude::connect_unseen(context.package_info());
+        std::process::exit(code("connect", done));
     }
     let home = home::folder().expect("no home folder is set");
     let reader = Reader::new(
@@ -159,6 +173,15 @@ fn main() {
             // So that an update reaches the copy of the mod that is connected.
             if let Err(error) = claude::keep_copy(app.handle()) {
                 eprintln!("could not copy the plugin: {error}");
+            }
+            // What the settings' buttons do, with no window to press them in.
+            let is_on = is_asked("--autostart-on");
+            if is_on || is_asked("--autostart-off") {
+                let done = set_autostart(app.handle().clone(), is_on);
+                app.handle().exit(code("set the start at sign-in", done));
+            }
+            if is_asked("--update") {
+                tauri::async_runtime::spawn(update::unseen(app.handle().clone()));
             }
             // A thread of its own, so that a disk that hangs holds up nothing else.
             let app = app.handle().clone();
@@ -190,7 +213,7 @@ fn main() {
             update::update_check,
             update::update_install
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("could not start Agent Map")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
