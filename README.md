@@ -96,7 +96,7 @@ That was it. The map fills itself.
 
 Windows may warn about an unknown publisher, because the installer has no Windows certificate. If you trust it, choose **More info**, then **Run anyway**. Only download Agent Map from this repository.
 
-**If the app cannot find the `claude` command**, it shows these two commands for you to run, with the right folder filled in:
+**If the app cannot find the `claude` command, or cannot check the connection**, it says why and shows these two commands for you to run, with the right folder filled in:
 
 ```
 claude plugin marketplace add "<installation folder>\claude"
@@ -140,7 +140,7 @@ Your Claude Code version may not be supported yet. The map shows what it can rea
 It was probably open before you pressed **Connect**. Restart it. A session also leaves the map when it closes, or a minute after it stops writing.
 
 **Does it work on Mac, Linux or WSL?**
-No, only with Claude Code on Windows.
+Not yet, only with Claude Code on Windows. Mac and Linux versions are being worked on.
 
 **Why a metro map?**
 Everyone is underground, and you want to know which line is late.
