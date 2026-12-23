@@ -21,7 +21,11 @@ It lands in `src-tauri/target/release/bundle`: `nsis` on Windows, `macos` and `d
 on Linux (`tauri.macos.conf.json` and `tauri.linux.conf.json`). A build runs only on its own system.
 
 The program takes what the settings' buttons do as flags, for scripts and tests: `--connect`,
-`--disconnect`, `--autostart-on`, `--autostart-off` and `--update`.
+`--disconnect`, `--autostart-on`, `--autostart-off` and `--update`. `--connect` and `--disconnect` run by
+themselves and end with a code that says whether they worked. So do `--autostart-on`, `--autostart-off`
+and a failed `--update` where the app is not open. Where it is open, those three are handed to the open
+app: the second start ends with 0, which says only that it was handed over, and a failure is shown by the
+open app as a notification.
 
 To have Claude Code read the plugin from your copy of this repository, so that changes to `mod` count
 at the next session:

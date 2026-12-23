@@ -194,7 +194,7 @@ pub async fn update_install(
 
 /// macOS replaces an app only where it lasts: not on the mounted download, and not at the passing path it
 /// runs a quarantined one from.
-fn is_in_applications(program: &Path) -> bool {
+pub fn is_in_applications(program: &Path) -> bool {
     program.to_string_lossy().contains("/Applications/")
 }
 
@@ -225,21 +225,30 @@ async fn put_on(
 }
 
 /// For `--update`: the check and the button's press, with nothing to press.
-pub async fn unseen(app: AppHandle) {
-    let done = match look(&app).await {
-        Ok(Some(update)) => {
-            println!("installing {}", update.version);
-            put_on(&app, update, |_| {}).await
-        }
-        Ok(None) => {
-            println!("no newer version");
-            Ok(())
-        }
+pub async fn unseen(app: AppHandle, is_own: bool) {
+    let updates = app.state::<Updates>();
+    let done = match updates.claim() {
+        Ok(_one) => match look(&app).await {
+            Ok(Some(update)) => {
+                println!("installing {}", update.version);
+                put_on(&app, update, |_| {}).await
+            }
+            Ok(None) => {
+                println!("no newer version");
+                Ok(())
+            }
+            Err(failure) => Err(failure),
+        },
         Err(failure) => Err(failure),
     };
     if let Err(failure) = done {
-        eprintln!("could not update: {} ({})", failure.kind, failure.detail);
-        app.exit(1);
+        let what = format!("could not update: {} ({})", failure.kind, failure.detail);
+        if is_own {
+            eprintln!("{what}");
+            app.exit(1);
+        } else {
+            crate::tell_failure(&app, &what);
+        }
     }
 }
 

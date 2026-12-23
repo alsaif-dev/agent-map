@@ -7,7 +7,7 @@ mod mini;
 mod sessions;
 mod update;
 
-use std::{sync::Mutex, time::Duration};
+use std::{path::Path, sync::Mutex, time::Duration};
 
 use sessions::{Reader, View};
 use tauri::Manager;
@@ -94,12 +94,15 @@ fn write_history(app: &tauri::AppHandle, write: fn(&history::Store) -> std::io::
     }
 }
 
-/// macOS runs a downloaded app that has not been moved from a path that is another one each time, which
-/// is nothing to start at sign-in.
+/// Whether the program stays where it is. On macOS only one in Applications is sure to: the download is
+/// mounted for a while, and a quarantined app runs from a path that is another one each time.
+fn stays(program: &Path, is_mac: bool) -> bool {
+    !is_mac || update::is_in_applications(program)
+}
+
+/// What is not to be started at sign-in.
 fn is_moved_aside() -> bool {
-    cfg!(target_os = "macos")
-        && std::env::current_exe()
-            .is_ok_and(|exe| exe.to_string_lossy().contains("/AppTranslocation/"))
+    !std::env::current_exe().is_ok_and(|program| stays(&program, cfg!(target_os = "macos")))
 }
 
 /// Where it starts at sign-in already, what is started is this program, also after it was moved.
@@ -126,6 +129,53 @@ fn show(app: &tauri::AppHandle) {
 
 fn is_asked(flag: &str) -> bool {
     std::env::args_os().any(|argument| argument == flag)
+}
+
+/// What a flag asks of the app with its window, as the settings' buttons do.
+#[derive(Debug, PartialEq)]
+enum Task {
+    Autostart(bool),
+    Update,
+}
+
+fn tasks(arguments: &[String]) -> Vec<Task> {
+    arguments
+        .iter()
+        .filter_map(|argument| match argument.as_str() {
+            "--autostart-on" => Some(Task::Autostart(true)),
+            "--autostart-off" => Some(Task::Autostart(false)),
+            "--update" => Some(Task::Update),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `is_own`: asked of this start, not handed over by a second one. A start made for a task ends where it
+/// fails, with a code; an app that was open stays, and says so, as whoever asked has ended already.
+fn carry_out(app: &tauri::AppHandle, asked: Vec<Task>, is_own: bool) {
+    for task in asked {
+        match task {
+            Task::Autostart(on) => {
+                let done = set_autostart(app.clone(), on);
+                if is_own {
+                    app.exit(code("set the start at sign-in", done));
+                } else if let Err(error) = done {
+                    tell_failure(app, &format!("could not set the start at sign-in: {error}"));
+                }
+            }
+            Task::Update => {
+                tauri::async_runtime::spawn(update::unseen(app.clone(), is_own));
+            }
+        }
+    }
+}
+
+pub fn tell_failure(app: &tauri::AppHandle, what: &str) {
+    eprintln!("{what}");
+    let notification = app.notification().builder().title("Agent Map").body(what);
+    if let Err(error) = notification.show() {
+        eprintln!("could not notify: {error}");
+    }
 }
 
 /// The exit code for what a flag asked for.
@@ -158,8 +208,14 @@ fn main() {
 
     tauri::Builder::default()
         // First, so a second copy ends before it starts anything else.
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            show(app)
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // A second start ends at once: what its flags ask for is done here.
+            let asked = tasks(&argv);
+            if asked.is_empty() {
+                show(app);
+            } else {
+                carry_out(app, asked, false);
+            }
         }))
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
@@ -175,14 +231,10 @@ fn main() {
                 eprintln!("could not copy the plugin: {error}");
             }
             // What the settings' buttons do, with no window to press them in.
-            let is_on = is_asked("--autostart-on");
-            if is_on || is_asked("--autostart-off") {
-                let done = set_autostart(app.handle().clone(), is_on);
-                app.handle().exit(code("set the start at sign-in", done));
-            }
-            if is_asked("--update") {
-                tauri::async_runtime::spawn(update::unseen(app.handle().clone()));
-            }
+            let arguments: Vec<String> = std::env::args_os()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect();
+            carry_out(app.handle(), tasks(&arguments), true);
             // A thread of its own, so that a disk that hangs holds up nothing else.
             let app = app.handle().clone();
             std::thread::spawn(move || loop {
@@ -220,4 +272,39 @@ fn main() {
                 write_history(app, history::Store::flush);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_tasks_a_start_asks_for() {
+        let of = |all: &[&str]| tasks(&all.iter().map(|one| one.to_string()).collect::<Vec<_>>());
+        assert_eq!(of(&["agent-map"]), []);
+        assert_eq!(of(&["agent-map", "--update"]), [Task::Update]);
+        assert_eq!(
+            of(&["agent-map", "--autostart-off"]),
+            [Task::Autostart(false)]
+        );
+    }
+
+    #[test]
+    fn only_a_program_that_stays_is_started_at_sign_in() {
+        let mac = |path: &str| stays(Path::new(path), true);
+        assert!(mac("/Applications/Agent Map.app/Contents/MacOS/agent-map"));
+        assert!(mac(
+            "/Users/me/Applications/Agent Map.app/Contents/MacOS/agent-map"
+        ));
+        assert!(!mac(
+            "/Users/me/Downloads/Agent Map.app/Contents/MacOS/agent-map"
+        ));
+        assert!(!mac(
+            "/Volumes/Agent Map/Agent Map.app/Contents/MacOS/agent-map"
+        ));
+        assert!(!mac(
+            "/private/var/folders/a/T/AppTranslocation/b/d/Agent Map.app/Contents/MacOS/agent-map"
+        ));
+        assert!(stays(Path::new("/home/me/Downloads/agent-map"), false));
+    }
 }
