@@ -102,7 +102,12 @@ They are on the settings' **Look** tab, beside the default look. Light or dark f
 
 A small plugin inside Claude Code writes one file for each open session. The app reads those files twice a second and does all the rest. The plugin shares facts and nothing else.
 
-## New in 1.3.0
+## New in 1.3.1
+
+- **Animations:** short ones as you move around the app. None where your computer is set to reduce motion.
+- **Linux packages:** a copy from a package manager now leaves updates to it. The AppImage still updates itself.
+
+New in 1.3.0:
 
 - **Settings:** a page of their own in place of the map, in four tabs: Look, Agents, Notifications and App.
 - **Lists:** pick which ones the map shows: your agents, those built into Claude, the others.
