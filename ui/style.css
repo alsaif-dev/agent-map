@@ -143,43 +143,161 @@ button {
 #pin[aria-pressed='true'] path {
   fill: currentColor;
 }
-/* ui/main.js sets its top, under the button. */
-#settings-panel {
-  inset: 0 8px auto auto;
-  width: 260px;
-  max-width: calc(100% - 16px);
-  margin: 0;
-  padding: 12px 14px 14px;
-  overflow: auto;
+/* The settings: a page in place of the map, its header staying while the tab's content scrolls. */
+html.is-settings {
+  overflow: hidden !important;
+}
+#settings-page {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
   color: var(--ink);
+  background: var(--ground);
+}
+#settings-page .column {
+  box-sizing: border-box;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0 12px;
+}
+#settings-head {
+  flex: none;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  border-bottom: 1px solid var(--edge);
+}
+#settings-head .column {
+  padding-top: 12px;
+}
+#settings-head .top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#settings-head h1 {
+  font: 600 20px/1.2 var(--sign);
+}
+#settings-back {
+  flex: none;
+  font-size: 13px;
+}
+/* The look of the session tabs. They take a second row where one is too narrow. */
+#settings-page .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  padding-top: 10px;
+}
+#settings-page [role='tab'] {
+  padding: 4px 0;
+  font-family: var(--sign);
+  font-size: 15px;
+  color: var(--soft);
+  border-bottom: 3px solid transparent;
+}
+/* Inside, where the head does not cut it off. */
+#settings-page [role='tab']:focus-visible {
+  outline-offset: -2px;
+}
+#settings-page [role='tab'][aria-selected='true'] {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+#settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+#settings-content {
+  padding-bottom: 16px;
+  /* The headings' margins are part of its height. */
+  display: flow-root;
+}
+#settings-page h2 {
+  margin: 16px 2px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--soft);
+}
+#settings-page fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#settings-page label {
+  position: relative;
+  cursor: pointer;
+}
+.card {
   background: var(--plate);
   border: 1px solid var(--edge);
   border-radius: 6px;
 }
-#settings-panel h2 {
-  font: 600 16px/1.2 var(--sign);
+.card > * + * {
+  border-top: 1px solid var(--edge);
 }
-#settings-panel fieldset {
-  margin: 10px 0 0;
-  padding: 0;
-  border: 0;
+#settings-page .set-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 12px;
 }
-#settings-panel legend {
-  margin-bottom: 4px;
-  padding: 0;
+.set-row > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.set-row small {
+  display: block;
+  font-size: 13px;
   color: var(--soft);
 }
-#settings-panel label {
-  position: relative;
-  cursor: pointer;
+/* The outline of what is focused inside a card stays inside it. */
+.card label.set-row:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: -3px;
+}
+.card label.set-row input:focus-visible {
+  outline: none;
+}
+.set-row input[type='checkbox'] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.set-block {
+  padding: 10px 12px;
+}
+.set-block > :last-child {
+  margin-bottom: 0;
+}
+/* Its buttons stand clear of the words under them. */
+#claude-code button:not(:last-child) {
+  margin-bottom: 8px;
+}
+#settings-page .hint {
+  margin: 8px 2px 0;
+  color: var(--soft);
+  font-size: 13px;
 }
 /* Out of sight but still the control: its label shows its state. */
-#settings-panel input {
+#settings-page .modes input,
+.themes input {
   position: absolute;
   opacity: 0;
 }
-#settings-panel .modes {
+#settings-page .set-row > .modes {
   display: flex;
+  flex: none;
 }
 .modes label {
   flex: 1;
@@ -189,6 +307,9 @@ button {
   display: block;
   padding: 4px 8px;
   border: 1px solid var(--edge);
+}
+#settings-page .modes span {
+  padding: 4px 14px;
 }
 .modes label:first-of-type span {
   border-radius: 6px 0 0 6px;
@@ -205,50 +326,26 @@ button {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
-#themes-open,
-#plugins-open:not([hidden]) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  margin-top: 10px;
-}
-#themes-open + #plugins-open {
-  margin-top: 6px;
-}
-#themes-open .current,
-#plugins-open .current {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--soft);
-  font-size: 13px;
-}
-#settings-panel .top {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-#settings-panel .themes {
+.themes {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
 }
 .themes label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  padding: 3px 4px;
-  font-size: 13px;
-  white-space: nowrap;
-  border: 1px solid transparent;
+  padding: 10px;
+  background: var(--plate);
+  border: 1px solid var(--edge);
   border-radius: 6px;
 }
+/* The second line of its border is a shadow, so that choosing moves nothing. */
 .themes label:has(input:checked) {
   font-weight: 600;
   border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
 }
 .themes label:has(input:focus-visible) {
   outline: 2px solid var(--ink);
@@ -276,26 +373,9 @@ button {
 .swatch i:nth-child(3) {
   background: var(--green);
 }
-#settings-plugins .hint {
-  margin: 8px 0;
-  color: var(--soft);
-  font-size: 13px;
-}
-#settings-panel .options label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 0;
-}
-/* Plain checkboxes, seen. */
-#settings-panel .options input {
-  position: static;
-  flex: none;
-  margin: 0;
-  opacity: 1;
-  accent-color: var(--blue);
-}
-#autostart-error {
+#autostart-error,
+#delete-error {
+  padding: 0 12px 10px;
   color: var(--red);
   font-size: 13px;
 }
@@ -871,26 +951,25 @@ html.is-mini {
   border: 1px solid var(--edge);
   border-radius: 6px;
 }
-#settings-panel .plain.danger {
+#settings-page .plain.danger {
   color: var(--red);
   border-color: var(--red);
 }
 #delete-confirm p {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 #delete-confirm button {
   margin-right: 6px;
 }
-#delete-error {
-  color: var(--red);
+#version {
   font-size: 13px;
+  color: var(--soft);
 }
-
-.updates p {
-  margin-bottom: 6px;
+.updates > p {
+  padding: 0 12px 10px;
 }
-.updates p:empty {
-  margin: 0;
+.updates > p:empty {
+  padding: 0;
 }
 #update-progress {
   display: flex;

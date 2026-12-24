@@ -1,6 +1,6 @@
 // Places the boxes, and sizes the whole map to fit the window with nothing to scroll.
 
-import { foldOf } from './model.js'
+import { foldOf, listChoice } from './model.js'
 import { rectOf } from './rect.js'
 
 const MAX_COLUMNS = 6
@@ -156,7 +156,8 @@ function showAll(groups, boxes) {
  * none it says false, for them to be folded.
  */
 function showFitted(groups, boxes, isCalm, isFolding, canFold) {
-  const heldKey = JSON.stringify([innerWidth, innerHeight, isFolding])
+  // Other lists need other room.
+  const heldKey = JSON.stringify([innerWidth, innerHeight, isFolding, listChoice()])
   const isHeldSmall = canFold && !isFolding && held.zoom < READABLE
   if (held.key === heldKey && (held.isCalm || !isCalm) && !isHeldSmall) {
     place(groups, boxes, held)

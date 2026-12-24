@@ -22,8 +22,8 @@ import {
   wordFor,
 } from './model.js'
 import { initPalettes } from './palettes.js'
-import { drawPlugins, initPlugins } from './plugins.js'
-import { rectOf } from './rect.js'
+import { drawAgents } from './plugins.js'
+import { escapeOf, initSettings } from './settings.js'
 import { words } from './system.js'
 import { initUpdates } from './update.js'
 
@@ -315,10 +315,9 @@ function miniLimit({ name, percent, note }) {
   return el('div', 'limit', el('p', 'row', el('span', 'name', name), el('span', 'note', note), el('span', '', percentOf(percent))), bar)
 }
 
-/** As tall as what it shows, or as the settings while they are open. */
+/** As tall as what it shows, which is the settings while they are open. */
 async function sizeMini() {
-  let height = $('#mini-view').offsetHeight
-  if (panel.matches(':popover-open')) height = Math.max(height, panel.offsetTop + panel.scrollHeight + 10)
+  const height = settings.isOpen() ? settings.height() : $('#mini-view').offsetHeight
   // Not while switching, when the window may be the full one already.
   if (!isMini || isSwitching || height === miniHeight) return
   miniHeight = height
@@ -404,6 +403,8 @@ function draw() {
     pace()
     return drawMini()
   }
+  // The map is not on the page, so nothing of it can be measured: it is drawn anew on the way back.
+  if (settings.isOpen()) return pace()
   if (!sessions.some(one => one.sessionId === chosen)) {
     chosen = (sessions.find(one => one.isBusy) ?? sessions[0])?.sessionId ?? ''
     opened = null
@@ -677,7 +678,13 @@ async function pin(on) {
   localStorage.setItem('pinned', on)
 }
 
-const panel = $('#settings-panel')
+const settings = initSettings(() => {
+  // A question left on another tab is not there to be answered.
+  askDelete(false)
+  if (isMini) sizeMini().catch(console.error)
+})
+/** How far the map was scrolled when the settings took its place. */
+let mapScroll = 0
 
 const startup = $('#autostart')
 $('#autostart-words').textContent = words.autostart
@@ -703,12 +710,6 @@ async function setAutostart() {
   await showAutostart(error)
 }
 
-function placePanel() {
-  const top = Math.max(8, rectOf($('#settings')).bottom + 6)
-  panel.style.top = `${top}px`
-  panel.style.maxHeight = `${innerHeight - top - 8}px`
-}
-
 const systemDark = matchMedia('(prefers-color-scheme: dark)')
 /** Light or dark as picked here, which ui/theme.js has already checked and put on; '' follows Windows. */
 const pickedTheme = () => document.documentElement.style.colorScheme
@@ -731,9 +732,7 @@ for (const input of document.querySelectorAll('input[name="theme"]')) {
     themeTitleBar()
   }
 }
-const onScreen = () => isMini && sizeMini().catch(console.error)
-initPalettes(onScreen)
-initPlugins(onScreen)
+initPalettes()
 
 systemDark.addEventListener('change', showTheme)
 showTheme()
@@ -760,8 +759,6 @@ $('#delete-no').onclick = () => {
   $('#delete').focus()
 }
 $('#delete-yes').onclick = deleteData
-// A question left open is not answered by a click the next time.
-panel.addEventListener('toggle', event => event.newState === 'closed' && askDelete(false))
 $('#mini').onclick = () => setMini(!isMini)
 $('#needs').setAttribute('aria-pressed', isNeedsOnly)
 $('#needs').onclick = () => {
@@ -770,25 +767,63 @@ $('#needs').onclick = () => {
   localStorage.setItem('needsMe', isNeedsOnly)
   drawMini()
 }
-panel.addEventListener('toggle', () => isMini && sizeMini().catch(console.error))
 $('#pin').onclick = () => pin($('#pin').getAttribute('aria-pressed') !== 'true')
 if (localStorage.getItem('pinned') === 'true') pin(true)
-panel.addEventListener('beforetoggle', event => {
-  placePanel()
+/** The map, or the mini view, gives its place to the settings, and takes it back. */
+function swapPage(isOn) {
+  $('#app').hidden = isOn || isMini
+  $('#mini-view').hidden = isOn || !isMini
+  if (isOn) $('#detail').hidden = true
+  document.documentElement.classList.toggle('is-settings', isOn)
+}
+
+/** Details of an agent left out in the settings do not come back with it. */
+function shutLeftOut(isGone) {
+  const session = sessions.find(one => one.sessionId === chosen)
+  if (opened !== null && session && isGone(opened, session, Date.now())) opened = null
+}
+
+function openSettings() {
+  // Not while the window is changing to the other view.
+  if (isSwitching) return
+  mapScroll = document.documentElement.scrollTop
+  drawAgents({ onList: draw, onUntick: shutLeftOut })
+  swapPage(true)
+  settings.open()
+  pace()
   // Task Manager can change it meanwhile.
-  if (event.newState !== 'open') return
-  drawPlugins()
   showAutostart()
   lookAtClaude()
-})
-startup.onchange = setAutostart
-addEventListener('resize', () => {
+}
+
+function closeSettings() {
+  // A question left open is not answered by a click the next time.
+  askDelete(false)
+  settings.close()
+  swapPage(false)
   draw()
-  placePanel()
-})
+  document.documentElement.scrollTop = mapScroll
+  $('#settings').focus({ preventScroll: true })
+}
+
+$('#settings').onclick = openSettings
+$('#settings-back').onclick = closeSettings
+startup.onchange = setAutostart
+addEventListener('resize', draw)
 addEventListener('keydown', event => {
-  // While the settings are open, Escape is theirs alone.
-  if (event.key === 'Escape' && opened !== null && !panel.matches(':popover-open') && !historyPanel.open) close()
+  if (event.key !== 'Escape') return
+  const does = escapeOf({
+    isSettings: settings.isOpen(),
+    isAsking: !$('#delete-confirm').hidden,
+    isHistory: historyPanel.open,
+    hasDetail: opened !== null,
+  })
+  if (does === null) return
+  event.preventDefault()
+  if (does === 'close-detail') return close()
+  if (does === 'map') return closeSettings()
+  askDelete(false)
+  $('#delete').focus()
 })
 await loadHistory()
 const clock = new Channel()

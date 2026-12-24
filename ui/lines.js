@@ -32,7 +32,7 @@ function move() {
 export function pace() {
   const { classList } = document.documentElement
   // A minimized window is not told to the page: ui/main.js marks it.
-  const isOn = !calm.matches && !classList.contains('is-away') && !classList.contains('is-mini') && !document.hidden && svg.querySelector('.trains') !== null
+  const isOn = !calm.matches && !classList.contains('is-away') && !classList.contains('is-mini') && !classList.contains('is-settings') && !document.hidden && svg.querySelector('.trains') !== null
   if (isOn === (clock !== undefined)) return
   if (isOn) clock = setInterval(move, 1000 / STEPS)
   else clock = clearInterval(clock)

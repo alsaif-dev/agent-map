@@ -265,3 +265,11 @@ test('a notice that comes and goes leaves nothing folded', async () => {
   assert.equal(map.draw(undefined, { notice: 'Could not read the sessions' }).hasRow, true)
   assert.equal(map.draw().hasRow, false)
 })
+
+test('a map with every list left out has no boxes and no row', async () => {
+  const map = await mapOf(groupsWith(many(3, 'own'), many(20, 'other')))
+  assert.equal(map.draw().hasRow, true)
+  const bare = map.draw([])
+  assert.deepEqual([bare.agents, bare.hasRow], [[], false])
+  assert.equal(map.draw().hasRow, true)
+})

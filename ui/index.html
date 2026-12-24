@@ -28,7 +28,7 @@
             <path d="M3 17h14M5.5 17v-6M10 17V4M14.5 17V8" />
           </svg>
         </button>
-        <button id="settings" popovertarget="settings-panel" aria-label="Settings" title="Settings">
+        <button id="settings" aria-label="Settings" title="Settings">
           <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
             <path d="M15.7 8.5L17.7 8.6L17.7 11.4L15.7 11.5L15.1 12.9L16.4 14.5L14.5 16.4L13 15.1L11.5 15.7L11.4 17.7L8.6 17.7L8.5 15.7L7.1 15.1L5.5 16.4L3.6 14.5L4.9 12.9L4.3 11.5L2.3 11.4L2.3 8.6L4.3 8.5L4.9 7L3.6 5.5L5.5 3.6L7 4.9L8.5 4.3L8.6 2.3L11.4 2.3L11.5 4.3L13 4.9L14.5 3.6L16.4 5.5L15.1 7z" />
             <circle cx="10" cy="10" r="2.5" />
@@ -100,73 +100,96 @@
       </div>
     </dialog>
     <aside id="detail" aria-label="Agent details" hidden></aside>
-    <!-- Outside #app, so that its zoom does not shrink the text. -->
-    <div id="settings-panel" popover role="dialog" aria-labelledby="settings-title">
-      <div id="settings-main">
-        <h2 id="settings-title">Settings</h2>
-        <fieldset class="modes">
-          <legend>Appearance</legend>
-          <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
-          <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
-        </fieldset>
-        <button type="button" class="plain" id="themes-open">
-          <span>Themes</span>
-          <span class="current"><span class="swatch" aria-hidden="true"><i></i><i></i><i></i></span><span class="name"></span></span>
-        </button>
-        <button type="button" class="plain" id="plugins-open" hidden>
-          <span>Plugin agents</span>
-          <span class="current"></span>
-        </button>
-        <fieldset class="options" id="notifications">
-          <legend>Notifications</legend>
-          <label><input type="checkbox" value="needs" />Claude or an agent needs you</label>
-          <label><input type="checkbox" value="finished" />An agent finished</label>
-          <label><input type="checkbox" value="failed" />An agent failed</label>
-          <label><input type="checkbox" value="done" />Claude is done</label>
-        </fieldset>
-        <fieldset class="options">
-          <legend>Opening</legend>
-          <label><input type="checkbox" id="autostart" /><span id="autostart-words">Start with Windows</span></label>
-          <p id="autostart-error" role="alert" hidden></p>
-        </fieldset>
-        <fieldset>
-          <legend>Claude Code</legend>
-          <div id="claude-code" class="claude"></div>
-        </fieldset>
-        <fieldset class="saved">
-          <legend>Saved data</legend>
-          <button type="button" class="plain" id="delete">Delete saved data</button>
-          <div id="delete-confirm" role="group" aria-labelledby="delete-question" hidden>
-            <p id="delete-question">Delete history and session files? This can't be undone. Open sessions will save theirs again.</p>
-            <button type="button" class="plain danger" id="delete-yes">Delete</button>
-            <button type="button" class="plain" id="delete-no">Cancel</button>
+    <!-- Outside #app, so that its zoom does not shrink the text. In place of the map while it is open. -->
+    <div id="settings-page" hidden>
+      <div id="settings-head">
+        <div class="column">
+          <div class="top">
+            <button type="button" class="plain" id="settings-back"><span aria-hidden="true">&larr;</span> Map</button>
+            <h1 id="settings-title">Settings</h1>
           </div>
-          <p id="delete-error" role="alert" hidden></p>
-        </fieldset>
-        <fieldset class="updates">
-          <legend>Updates</legend>
-          <p id="version"></p>
-          <p id="update-status" role="status"></p>
-          <p id="update-progress" hidden><progress max="100" aria-label="Download progress"></progress><span></span></p>
-          <p id="update-error" role="alert"></p>
-          <button type="button" class="plain" id="update-button">Check for updates</button>
-        </fieldset>
-      </div>
-      <div id="settings-themes" hidden>
-        <div class="top">
-          <button type="button" class="plain back" id="themes-back"><span aria-hidden="true">&larr;</span> Back</button>
-          <h2 id="themes-title">Themes</h2>
+          <div class="tabs" role="tablist" aria-labelledby="settings-title">
+            <button type="button" role="tab" id="tab-look" aria-controls="panel-look">Look</button>
+            <button type="button" role="tab" id="tab-agents" aria-controls="panel-agents">Agents</button>
+            <button type="button" role="tab" id="tab-notifications" aria-controls="panel-notifications">Notifications</button>
+            <button type="button" role="tab" id="tab-app" aria-controls="panel-app">App</button>
+          </div>
         </div>
-        <fieldset class="themes" aria-labelledby="themes-title"></fieldset>
       </div>
-      <div id="settings-plugins" hidden>
-        <div class="top">
-          <button type="button" class="plain back"><span aria-hidden="true">&larr;</span> Back</button>
-          <h2 id="plugins-title">Plugin agents</h2>
+      <main id="settings-body">
+        <div class="column" id="settings-content">
+          <div role="tabpanel" id="panel-look" aria-labelledby="tab-look">
+            <h2 id="appearance-title">Appearance</h2>
+            <div class="card">
+              <div class="set-row">
+                <span aria-hidden="true">Light or dark</span>
+                <fieldset class="modes" aria-label="Light or dark">
+                  <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+                  <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+                </fieldset>
+              </div>
+            </div>
+            <h2 id="themes-title">Theme</h2>
+            <fieldset class="themes" aria-labelledby="themes-title"></fieldset>
+          </div>
+          <div role="tabpanel" id="panel-agents" aria-labelledby="tab-agents" hidden>
+            <h2 id="lists-title">Lists on the map</h2>
+            <div class="card" id="list-choices" role="group" aria-labelledby="lists-title"></div>
+            <div id="plugin-section">
+              <h2 id="plugins-title">Plugins</h2>
+              <div class="card" id="plugin-choices" role="group" aria-labelledby="plugins-title"></div>
+            </div>
+            <p class="hint">Hidden agents still count for usage, notifications and Needs me.</p>
+          </div>
+          <div role="tabpanel" id="panel-notifications" aria-labelledby="tab-notifications" hidden>
+            <h2 id="notify-title">Tell me when</h2>
+            <div class="card" id="notifications" role="group" aria-labelledby="notify-title">
+              <label class="set-row"><span>Claude or an agent needs you</span><input type="checkbox" value="needs" /></label>
+              <label class="set-row"><span>An agent finished</span><input type="checkbox" value="finished" /></label>
+              <label class="set-row"><span>An agent failed</span><input type="checkbox" value="failed" /></label>
+              <label class="set-row"><span>Claude is done</span><input type="checkbox" value="done" /></label>
+            </div>
+          </div>
+          <div role="tabpanel" id="panel-app" aria-labelledby="tab-app" hidden>
+            <h2>Claude Code</h2>
+            <div class="card">
+              <div id="claude-code" class="claude set-block"></div>
+            </div>
+            <h2>This app</h2>
+            <div class="card">
+              <div>
+                <label class="set-row"><span id="autostart-words">Start with Windows</span><input type="checkbox" id="autostart" /></label>
+                <p id="autostart-error" role="alert" hidden></p>
+              </div>
+              <div class="updates">
+                <div class="set-row">
+                  <div>
+                    <span>Updates</span>
+                    <p id="version"></p>
+                  </div>
+                  <button type="button" class="plain" id="update-button">Check for updates</button>
+                </div>
+                <p id="update-status" role="status"></p>
+                <p id="update-progress" hidden><progress max="100" aria-label="Download progress"></progress><span></span></p>
+                <p id="update-error" role="alert"></p>
+              </div>
+            </div>
+            <h2>Saved data</h2>
+            <div class="card saved">
+              <div class="set-row">
+                <span>History and session files</span>
+                <button type="button" class="plain" id="delete">Delete saved data</button>
+              </div>
+              <div id="delete-confirm" class="set-block" role="group" aria-labelledby="delete-question" hidden>
+                <p id="delete-question">Delete history and session files? This can't be undone. Open sessions will save theirs again.</p>
+                <button type="button" class="plain danger" id="delete-yes">Delete</button>
+                <button type="button" class="plain" id="delete-no">Cancel</button>
+              </div>
+              <p id="delete-error" role="alert" hidden></p>
+            </div>
+          </div>
         </div>
-        <p class="hint">Ticked plugins' agents are shown on the map.</p>
-        <fieldset class="options" aria-labelledby="plugins-title"></fieldset>
-      </div>
+      </main>
     </div>
   </body>
 </html>

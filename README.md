@@ -70,7 +70,7 @@ At the bottom is Claude's context, what fills it and where it compacts, beside y
   <img src="docs/agent.png" width="880" alt="Click an agent: what it is for, the task it is on and for how long, what it is doing, how full its context is, and its finished tasks with what it reported back.">
 </p>
 
-Your own agents are read from `.claude/agents`, so a new one shows up by itself. Built-in and plugin agents appear once a session has offered them, and the settings let you pick which plugins' agents to show. Where the map would get too small to read, the plugin agents not used in the session fold into one row.
+Your own agents are read from `.claude/agents`, so a new one shows up by itself. Built-in and plugin agents appear once a session has offered them, and the settings let you pick which lists and which plugins' agents to show; a list left out still counts for usage, notifications and **Needs me**. Where the map would get too small to read, the plugin agents not used in the session fold into one row.
 
 ## Who used what
 
@@ -92,7 +92,7 @@ They tell you when Claude or an agent needs you, when an agent finishes or fails
   <img src="docs/themes.png" width="880" alt="Nine themes, some shown light and some dark: Catppuccin, Dracula, GitHub, Gruvbox, Nord, One, Rosé Pine, Solarized and Tokyo Night.">
 </p>
 
-They are in the settings, beside the default look. Light or dark follows your system until you pick one.
+They are on the settings' **Look** tab, beside the default look. Light or dark follows your system until you pick one.
 
 ## How it works
 
@@ -180,7 +180,7 @@ Your data stays in `.agent-map` in your home folder until you delete that folder
 | Pin | Keeps the window over your other apps. |
 | Mini view | Makes the window small: only what is at work, who needs you, and your limits. |
 | Chart | Opens the usage history: today, 7 or 30 days, for all projects or one. |
-| Gear | Opens the settings: light or dark, themes, plugin agents, notifications, the connection, start at sign-in, updates and **Delete saved data**. |
+| Gear | Opens the settings in place of the map, in four tabs: **Look** (light or dark, themes), **Agents** (the lists and plugins shown), **Notifications** and **App** (the connection, start at sign-in, updates and **Delete saved data**). **Map** or Escape goes back. |
 | Any agent | Opens what it is for, its tasks and what it reported back. |
 
 ## FAQ

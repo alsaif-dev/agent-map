@@ -32,7 +32,7 @@ export async function pages(port, path) {
   await shot('map')
   await press('settings')
   await shot('settings')
-  await press('settings')
+  await press('settings-back')
   await press('mini')
   await shot('mini')
   socket.close()

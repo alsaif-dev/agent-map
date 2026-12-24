@@ -94,6 +94,24 @@ let hidden = new Set(savedHidden() ?? EARLIER)
 const offered = new Set(kept('plugins', []).filter(isText))
 noteOffered(rosterEntries(kept('roster', [])).map(one => one.name))
 
+/** The map's lists. Those left out in the settings are only not drawn: their agents still count. */
+export const LISTS = [
+  { line: 'yours', title: 'Your agents' },
+  { line: 'built-in', title: 'Built into Claude' },
+  { line: 'other', title: 'Other agents' },
+]
+const HIDDEN_LISTS = 'hiddenLists'
+const hiddenLists = new Set(kept(HIDDEN_LISTS, []).filter(line => LISTS.some(list => list.line === line)))
+export const isListShown = line => !hiddenLists.has(line)
+/** The choice in one string, for what must tell one choice from another. */
+export const listChoice = () => [...hiddenLists].sort().join()
+
+export function setListShown(line, on) {
+  if (on) hiddenLists.delete(line)
+  else hiddenLists.add(line)
+  localStorage.setItem(HIDDEN_LISTS, JSON.stringify([...hiddenLists]))
+}
+
 /** The agents seen last, for a session that lists none before its first message. */
 function rosterOf(own) {
   if (own.length === 0) return rosterEntries(kept('roster', []))
@@ -370,7 +388,8 @@ export function metersOf(session, sessions, now) {
   return meters
 }
 
-function agentOf({ name, description }, session, now) {
+/** `drawn` names the agents on the map. */
+function agentOf({ name, description }, session, now, drawn) {
   const runs = session.agents.filter(run => run.kind === name)
   const active = runs
     .filter(isActive)
@@ -383,7 +402,11 @@ function agentOf({ name, description }, session, now) {
   const isFresh = last !== undefined && last.endedAt > 0 && now - last.endedAt < DONE_FOR
   const tokens = runs.reduce((sum, run) => sum + (run.tokens ?? 0), 0)
   const share = shareOf(runs, session)
-  const kindOf = id => session.agents.find(one => one.id === id)?.kind
+  // Work from one that is not on the map comes from Claude, as far as the map shows.
+  const kindOf = id => {
+    const kind = session.agents.find(one => one.id === id)?.kind
+    return drawn.has(kind) ? kind : undefined
+  }
   return {
     id: name,
     name: nameOf(name),
@@ -419,17 +442,22 @@ export function groupsOf(session, now) {
   const all = [...session.roster, ...extra]
   const lineOf = one =>
     one.source === 'built-in' ? 'built-in' : one.source === 'plugin' || one.source === 'other' ? 'other' : 'yours'
-  return [
-    { line: 'yours', title: 'Your agents' },
-    { line: 'built-in', title: 'Built into Claude' },
-    { line: 'other', title: 'Other agents' },
-  ]
-    .map(group => ({
-      ...group,
-      agents: all.filter(one => lineOf(one) === group.line).map(one => agentOf(one, session, now)),
+  const lists = LISTS.filter(list => isListShown(list.line))
+  const drawn = new Set(all.filter(one => isListShown(lineOf(one))).map(one => one.name))
+  return lists
+    .map(list => ({
+      ...list,
+      agents: all.filter(one => lineOf(one) === list.line).map(one => agentOf(one, session, now, drawn)),
     }))
     .filter(group => group.agents.length > 0)
 }
+
+/** Whether leaving out this list takes the agent `id` off the map. */
+export const isOfList = (line, id, session, now) =>
+  groupsOf(session, now).some(group => group.line === line && group.agents.some(agent => agent.id === id))
+
+/** Whether leaving out this plugin takes the agent `id` off the map. */
+export const isOfPlugin = (plugin, id) => pluginOf(id) === plugin
 
 /** Whether an agent has done nothing in this session: none of its tasks runs or has ended. */
 const isUnused = agent => agent.active.length === 0 && agent.past.length === 0
@@ -454,8 +482,8 @@ export function miniOf(sessions, now) {
   return sessions
     .map(session => ({ session, state: claudeOf(session).state }))
     .map(one => ({ ...one, agents: groupsOf(one.session, now).flatMap(group => group.agents).filter(agent => agent.isOnline) }))
-    // Claude can be ready while an agent it did not start itself still works.
-    .filter(({ state, agents }) => state !== 'Ready' || agents.some(agent => agent.isAtWork))
+    // Claude can be ready while an agent it did not start itself still works, also one of a list left out.
+    .filter(({ session, state }) => state !== 'Ready' || session.agents.some(run => run.kind && isWaitedFor(run)))
     .map(({ session, state, agents }) => ({
       id: session.sessionId,
       name: tabName(session),
