@@ -20,6 +20,10 @@
 </p>
 
 <p align="center">
+  <img src="docs/demo.gif" width="880" alt="Agent Map while Claude Code fixes a checkout bug: agents start and work side by side, one stops until you approve what it asks, then the work is finished and reviewed.">
+</p>
+
+<p align="center">
   <strong>A small desktop app that shows Claude Code and its agents, live.</strong><br>
   <strong>Every session &middot; every agent &middot; your limits</strong><br>
   It uses none of your Claude usage.<br>
