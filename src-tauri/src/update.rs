@@ -2,6 +2,8 @@
 //! download must be signed with are in tauri.conf.json.
 
 use std::{
+    env,
+    ffi::OsStr,
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -165,7 +167,7 @@ pub async fn update_check(
     updates: State<'_, Updates>,
 ) -> Result<Option<String>, Failure> {
     let _one = updates.claim()?;
-    let found = look(&app).await?;
+    let found = check(&app).await?;
     let version = found.as_ref().map(|update| update.version.clone());
     *updates
         .found
@@ -198,6 +200,38 @@ pub fn is_in_applications(program: &Path) -> bool {
     program.to_string_lossy().contains("/Applications/")
 }
 
+/// On Linux only an AppImage replaces itself. Any other copy is its package manager's to update.
+/// `appdir` is where the AppImage is mounted. Another AppImage's, handed down by what started the app,
+/// does not have the app in it.
+fn is_own_appimage(program: &Path, appimage: Option<&OsStr>, appdir: Option<&Path>) -> bool {
+    appimage.is_some() && appdir.is_some_and(|mount| program.starts_with(mount))
+}
+
+/// Whether this copy is one the updater may replace.
+fn updates_itself() -> bool {
+    if !cfg!(target_os = "linux") {
+        return true;
+    }
+    // The program's path has its links resolved, so the mount's needs that too.
+    let mount = env::var_os("APPDIR").and_then(|mount| Path::new(&mount).canonicalize().ok());
+    env::current_exe().is_ok_and(|program| {
+        is_own_appimage(
+            &program,
+            env::var_os("APPIMAGE").as_deref(),
+            mount.as_deref(),
+        )
+    })
+}
+
+/// `look`, where what it finds could be installed.
+async fn check<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, Failure> {
+    if !updates_itself() {
+        let detail = "updates come from the package manager";
+        return Err(Failure::new("packaged", detail));
+    }
+    look(app).await
+}
+
 /// Downloads, checks and installs it. Where that works, the app ends and the new one starts.
 async fn put_on(
     app: &AppHandle,
@@ -228,7 +262,7 @@ async fn put_on(
 pub async fn unseen(app: AppHandle, is_own: bool) {
     let updates = app.state::<Updates>();
     let done = match updates.claim() {
-        Ok(_one) => match look(&app).await {
+        Ok(_one) => match check(&app).await {
             Ok(Some(update)) => {
                 println!("installing {}", update.version);
                 put_on(&app, update, |_| {}).await
@@ -383,6 +417,24 @@ mod tests {
         assert!(!is(
             "/Users/me/Downloads/Agent Map.app/Contents/MacOS/agent-map"
         ));
+    }
+
+    #[test]
+    fn linux_replaces_only_the_appimage_it_runs_from() {
+        let is_own = |program: &str, appimage: Option<&str>, appdir: Option<&str>| {
+            is_own_appimage(
+                Path::new(program),
+                appimage.map(OsStr::new),
+                appdir.map(Path::new),
+            )
+        };
+        let (file, mount) = (Some("/home/a/Map.AppImage"), Some("/tmp/.mount_MapAbc"));
+        assert!(is_own("/tmp/.mount_MapAbc/usr/bin/agent-map", file, mount));
+        assert!(!is_own("/usr/bin/agent-map", None, None));
+        // Started by another program that is an AppImage.
+        assert!(!is_own("/usr/bin/agent-map", file, mount));
+        assert!(!is_own("/tmp/.mount_MapAbc/usr/bin/agent-map", None, mount));
+        assert!(!is_own("/tmp/.mount_MapAbc/usr/bin/agent-map", file, None));
     }
 
     #[test]

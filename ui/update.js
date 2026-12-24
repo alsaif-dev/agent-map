@@ -23,6 +23,7 @@ export function viewOf({ step, version, percent, kind, detail }) {
   if (step !== 'failed') return view
   // No error: before the first release this is how it is.
   if (kind === 'unpublished') return { ...view, status: 'No update was found online. Try again later.' }
+  if (kind === 'packaged') return { ...view, status: 'Updates come from your package manager.' }
   return { ...view, error: FAILURES[kind] ?? `The update could not be installed: ${detail}`, button: 'Try again' }
 }
 
