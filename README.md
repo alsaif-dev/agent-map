@@ -165,7 +165,7 @@ claude plugin install session-panel@agent-map --scope user
 
 ### Update
 
-Open the settings and click **Check for updates**. On Windows, if you run a newer installer by hand instead and let it uninstall the old version first, connect again afterwards.
+Open the settings and click **Check for updates**. On Linux this works for the AppImage; a copy from a package manager is updated by that. On Windows, if you run a newer installer by hand instead and let it uninstall the old version first, connect again afterwards.
 
 ### Uninstall
 

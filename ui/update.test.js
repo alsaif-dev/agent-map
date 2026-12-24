@@ -82,6 +82,12 @@ test('an answer with no update in it is no error', async () => {
   assert.deepEqual([view.status, view.error, view.button], ['No update was found online. Try again later.', '', 'Check for updates'])
 })
 
+test('a copy its package manager updates says so, which is no error', async () => {
+  const { press } = setup()
+  const view = await press({ kind: 'packaged', detail: 'x' }, 'reject')
+  assert.deepEqual([view.status, view.error, view.button], ['Updates come from your package manager.', '', 'Check for updates'])
+})
+
 test('a failed install says nothing was installed; trying again looks again first', async () => {
   for (const [kind, words] of [
     ['download', /download failed. Nothing was installed/],
