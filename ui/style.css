@@ -1293,3 +1293,22 @@ html.is-mini {
 #notice:not(:empty) + #offer:not([hidden]) {
   margin-top: -12px;
 }
+/* With no map to stand above, both are in the middle of the window. */
+#app:has(> #map[hidden]) > :is(#notice:not(:empty), #offer) {
+  align-self: center;
+  text-align: center;
+  text-wrap: balance;
+}
+#app:has(> #map[hidden]) > #notice:not(:empty) {
+  margin-top: auto;
+}
+#app:has(> #map[hidden]) > #offer,
+#app:has(> #map[hidden]):has(> #offer[hidden]) > #notice:not(:empty) {
+  margin-bottom: auto;
+}
+#app:has(> #map[hidden]) > #offer button {
+  margin-inline: 3px;
+}
+#offer pre {
+  text-align: left;
+}
