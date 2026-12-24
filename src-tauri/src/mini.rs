@@ -1,6 +1,7 @@
 //! The window's two shapes: the full one, and the small one of the mini view.
 
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use tauri::{LogicalSize, Monitor, PhysicalPosition, PhysicalSize, State, WebviewWindow};
 
@@ -33,8 +34,35 @@ pub struct Point {
 pub struct Spot {
     /// Where the person has it.
     wanted: Point,
-    /// Where it was put last: found elsewhere, the person has moved it.
+    /// Where it was read back when put last: found elsewhere, and not where it was asked to go either, the
+    /// person has moved it.
     put: Point,
+    /// Where it was asked to go then. On X11 the window gets there only after it is read back.
+    asked: Point,
+    /// When it was asked, until that is looked at once more.
+    asked_at: Option<Instant>,
+}
+
+/// How long a new size takes to settle, at most.
+const SETTLE: Duration = Duration::from_millis(400);
+
+/// Whether to ask once more for its place. X11 may handle a move before the new size, and then keeps the
+/// window on the screen by the old one.
+fn is_due(spot: &mut Spot, now: Point, waited: Option<Duration>) -> bool {
+    if waited.is_none_or(|waited| waited < SETTLE) {
+        return false;
+    }
+    spot.asked_at = None;
+    now != spot.asked
+}
+
+/// Whether a window found at `now` was moved there by the person.
+fn is_moved(spot: &mut Spot, now: Point) -> bool {
+    // It has arrived, so the place read back before says nothing any more.
+    if now == spot.asked {
+        spot.put = now;
+    }
+    now != spot.put
 }
 
 /// A screen's work area: (x, y, width, height).
@@ -89,18 +117,26 @@ fn position(window: &WebviewWindow) -> tauri::Result<Point> {
 /// Takes note of where the person has moved it.
 fn follow(window: &WebviewWindow, spot: &mut Spot) -> tauri::Result<()> {
     let now = position(window)?;
-    if now != spot.put {
+    if is_moved(spot, now) {
         spot.wanted = now;
         spot.put = now;
+        spot.asked = now;
+        spot.asked_at = None;
     }
     Ok(())
 }
 
+/// How high the whole window is on the screen, its title bar with it.
+fn with_frame(height: f64, scale: f64, frame: u32) -> u32 {
+    (height * scale).round() as u32 + frame
+}
+
 /// Puts it where it belongs, as far as it then is wholly on a screen.
-fn put(window: &WebviewWindow, spot: &mut Spot) -> tauri::Result<()> {
-    let size = window.outer_size()?;
-    let at = clamp(spot.wanted, (size.width, size.height), &work_areas(window)?);
+fn put(window: &WebviewWindow, spot: &mut Spot, size: (u32, u32)) -> tauri::Result<()> {
+    let at = clamp(spot.wanted, size, &work_areas(window)?);
     window.set_position(PhysicalPosition::new(at.x, at.y))?;
+    spot.asked = at;
+    spot.asked_at = Some(Instant::now());
     spot.put = position(window)?;
     Ok(())
 }
@@ -156,7 +192,8 @@ fn enter(window: &WebviewWindow, spot: &mut Spot, at: Option<Point>) -> tauri::R
     // Moved first: its size is then in the scale of the screen it is on.
     window.set_position(PhysicalPosition::new(spot.wanted.x, spot.wanted.y))?;
     window.set_size(LogicalSize::new(WIDTH, MIN_HEIGHT.0))?;
-    put(window, spot)?;
+    let size = window.outer_size()?;
+    put(window, spot, (size.width, size.height))?;
     Ok(place)
 }
 
@@ -173,8 +210,11 @@ fn size(window: &WebviewWindow, spot: &mut Spot, height: f64) -> tauri::Result<b
     });
     let width = window.inner_size()?.to_logical::<f64>(scale).width;
     let height = height.min(MAX_HEIGHT).min(room).max(MIN_HEIGHT.0);
+    let frame = window.outer_size()?.height.saturating_sub(window.inner_size()?.height);
     window.set_size(LogicalSize::new(width, height))?;
-    put(window, spot)?;
+    // Its height is worked out, as X11 still tells the old one here.
+    let whole = (window.outer_size()?.width, with_frame(height, scale, frame));
+    put(window, spot, whole)?;
     Ok(true)
 }
 
@@ -237,6 +277,12 @@ pub fn mini_at(
         return Ok(None);
     }
     follow(&window, &mut spot).map_err(|e| e.to_string())?;
+    let now = position(&window).map_err(|e| e.to_string())?;
+    let waited = spot.asked_at.map(|at| at.elapsed());
+    if is_due(&mut spot, now, waited) {
+        let at = PhysicalPosition::new(spot.asked.x, spot.asked.y);
+        window.set_position(at).map_err(|e| e.to_string())?;
+    }
     Ok(Some(spot.wanted))
 }
 
@@ -292,5 +338,73 @@ mod tests {
         assert_eq!(kept(5000, 3000, 300), at(1564, 740));
         // Taller than the screen starts at its top.
         assert_eq!(kept(100, 100, 2000), at(100, 0));
+    }
+
+    /// The spot after a move to `asked`, when `put` was read back.
+    fn spot(put: Point, asked: Point) -> Spot {
+        Spot {
+            wanted: asked,
+            put,
+            asked,
+            asked_at: None,
+        }
+    }
+
+    const LOW: Point = Point { x: 1564, y: 932 };
+    const HIGH: Point = Point { x: 1564, y: 686 };
+
+    #[test]
+    fn a_stale_read_after_a_move_is_not_the_persons_move() {
+        // Grown: moved up, but read back where it was still.
+        let mut grown = spot(LOW, HIGH);
+        assert!(!is_moved(&mut grown, LOW));
+        assert!(!is_moved(&mut grown, HIGH));
+        // Shrunk again, the same way back down.
+        let mut shrunk = spot(HIGH, LOW);
+        assert!(!is_moved(&mut shrunk, HIGH));
+        assert!(!is_moved(&mut shrunk, LOW));
+    }
+
+    #[test]
+    fn a_place_not_reached_is_asked_for_once_more() {
+        let mut shrunk = spot(HIGH, LOW);
+        shrunk.asked_at = Some(Instant::now());
+        // Not while the new size settles.
+        assert!(!is_due(&mut shrunk, HIGH, Some(Duration::from_millis(10))));
+        assert!(shrunk.asked_at.is_some());
+        assert!(is_due(&mut shrunk, HIGH, Some(SETTLE)));
+        assert!(shrunk.asked_at.is_none());
+        assert!(!is_due(&mut shrunk, HIGH, None));
+        // Nor once it is there.
+        assert!(!is_due(&mut spot(HIGH, LOW), LOW, Some(SETTLE)));
+    }
+
+    #[test]
+    fn it_goes_up_to_fit_and_down_again() {
+        let screen = [(0, 0, 1920, 1080)];
+        let at = |height| clamp(LOW, (340, with_frame(height, 1.0, 28)), &screen);
+        assert_eq!(at(366.0), HIGH);
+        assert_eq!(at(120.0), LOW);
+        assert_eq!(with_frame(120.0, 1.5, 42), 222);
+    }
+
+    #[test]
+    fn a_move_by_the_person_is_followed_also_back_to_where_it_was() {
+        assert!(is_moved(&mut spot(LOW, HIGH), Point { x: 200, y: 300 }));
+        // Once seen where it was asked to go, the old place is a place like any other.
+        let mut grown = spot(LOW, HIGH);
+        assert!(!is_moved(&mut grown, HIGH));
+        assert!(is_moved(&mut grown, LOW));
+    }
+
+    #[test]
+    fn a_move_read_back_at_once_is_told_as_before() {
+        assert!(!is_moved(&mut spot(HIGH, HIGH), HIGH));
+        assert!(is_moved(&mut spot(HIGH, HIGH), LOW));
+        // A window manager may put it a little off what was asked.
+        let off = Point { x: 1564, y: 690 };
+        let mut near = spot(off, HIGH);
+        assert!(!is_moved(&mut near, off));
+        assert!(is_moved(&mut near, LOW));
     }
 }
