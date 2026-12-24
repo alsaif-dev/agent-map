@@ -26,6 +26,7 @@
 <p align="center">
   <strong>A small desktop app that shows Claude Code and its agents, live.</strong><br>
   <strong>Every session &middot; every agent &middot; your limits</strong><br>
+  For your second monitor, or a corner of your only one.<br>
   It uses none of your Claude usage.<br>
   <sub>An unofficial project, not made or endorsed by Anthropic. The pictures show made-up sessions.</sub>
 </p>
@@ -39,6 +40,17 @@
 You ask Claude for one thing. It hands part of it to an agent, which calls another. One of them has been waiting for your OK for ten minutes, and nobody told you.
 
 Agent Map puts them all on one screen, like a metro map.
+
+## Keep it in view
+
+- **On a second monitor:** leave the whole map open there while you work on the other one.
+- **In a corner of your screen:** Claude is minimized and you are doing something else? Press **Mini view** and the window shrinks to what is at work, who needs you, and your limits. Press **Pin** and it stays over your other apps.
+
+<p align="center">
+  <img src="docs/mini.png" width="880" alt="The mini view: the session at work, its agents with their times, and the 5-hour and weekly limits.">
+</p>
+
+Drag the small window where you want it. It remembers its place, so next time it opens there.
 
 ## The map
 
@@ -64,13 +76,9 @@ Is all that delegating worth it? The chart button shows how much of your usage t
 
 It counts from the first time you open the app. If you close the app while a session goes on, that session's usage is added to the day you open it again. Sessions that start and end while it is closed are not counted.
 
-## Mini view and notifications
+## Notifications
 
-<p align="center">
-  <img src="docs/mini.png" width="880" alt="The mini view: the session at work, its agents with their times, and the 5-hour and weekly limits.">
-</p>
-
-The button beside the pin makes the window small. Notifications tell you when Claude or an agent needs you, when an agent finishes or fails, and when Claude is done. Each can be turned off. They come while the app is running, also when it is minimized.
+They tell you when Claude or an agent needs you, when an agent finishes or fails, and when Claude is done. Each can be turned off. They come while the app is running, also when it is minimized.
 
 ## Themes
 
