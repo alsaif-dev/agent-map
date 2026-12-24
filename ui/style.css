@@ -186,15 +186,24 @@ html.is-settings {
 #settings-page .tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 20px;
+  gap: 4px;
+  /* The names stand in line with the title; the room beside them is for the outline. */
+  margin: 0 -8px;
   padding-top: 10px;
 }
 #settings-page [role='tab'] {
-  padding: 4px 0;
+  position: relative;
+  padding: 4px 8px 7px;
   font-family: var(--sign);
   font-size: 15px;
   color: var(--soft);
-  border-bottom: 3px solid transparent;
+}
+/* Under the name alone. */
+#settings-page [role='tab'][aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 8px 0;
+  border-bottom: 3px solid var(--ink);
 }
 /* Inside, where the head does not cut it off. */
 #settings-page [role='tab']:focus-visible {
@@ -202,7 +211,6 @@ html.is-settings {
 }
 #settings-page [role='tab'][aria-selected='true'] {
   color: var(--ink);
-  border-color: var(--ink);
 }
 #settings-body {
   flex: 1;
@@ -1311,4 +1319,42 @@ html.is-mini {
 }
 #offer pre {
   text-align: left;
+}
+
+/*
+ * Going from one place to another. Each runs once, as its place appears; what closes is gone at once.
+ * #app and #mini-view only fade: their boxes are measured while they appear.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  #app,
+  #mini-view,
+  #settings-page,
+  #history::backdrop {
+    animation: appear 0.15s ease-out;
+  }
+  #settings-page [role='tabpanel'],
+  #history {
+    animation: settle 0.18s ease-out;
+  }
+  #detail {
+    animation: slide-in 0.18s ease-out;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+/* From above: from below, it would for a moment be more to scroll. */
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
 }

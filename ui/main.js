@@ -32,6 +32,7 @@ const $ = selector => document.querySelector(selector)
 
 let sessions = []
 let chosen = ''
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
 /** When each wait for the person was first seen, for sessions whose mod tells no time. Not kept on disk. */
 let waitsSeen = new Map()
 /** The id of the agent whose details show. */
@@ -120,9 +121,12 @@ function drawTabs() {
         tab.title = name
         tab.dataset.id = sessionId
         tab.onclick = () => {
+          const isOther = chosen !== sessionId
           chosen = sessionId
           opened = null
           draw()
+          // The same map with other agents, so ui/style.css does not see it appear.
+          if (isOther && !calm.matches) $('#map').animate({ opacity: [0, 1] }, { duration: 150, easing: 'ease-out' })
         }
         return tab
       }),
