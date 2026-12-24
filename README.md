@@ -102,15 +102,13 @@ They are in the settings, beside the default look. Light or dark follows your sy
 
 A small plugin inside Claude Code writes one file for each open session. The app reads those files twice a second and does all the rest. The plugin shares facts and nothing else.
 
-## New in 1.1.0
+## New in 1.2.0
 
-- **Mac:** Apple silicon and Intel, macOS 13 or later.
-- **Linux:** an AppImage for 64-bit Intel and AMD desktops.
-- **Windows 11 on ARM:** its own installer.
-- **Many plugin agents:** the ones you have not used fold into one row where the map would get too small to read.
-- **Reporting a problem:** a [short form](https://github.com/alsaif-dev/agent-map/issues/new?template=problem.yml) that asks for what is needed to look into it.
+- **Needs me:** a button in the mini view that leaves only what waits for you, the longest wait first, with who asks, in which project and for what.
+- **Waiting times:** how long each request has been waiting.
+- **Mini view:** after it has grown to fit, it goes back to its corner, on Linux with X11 too.
 
-On Windows with an older version? Open the settings and click **Check for updates**.
+Have an older version? Open the settings, click **Check for updates**, then restart your open Claude sessions.
 
 ## Install
 
