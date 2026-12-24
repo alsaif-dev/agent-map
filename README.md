@@ -32,7 +32,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/alsaif-dev/agent-map/releases/latest"><strong>Download</strong></a> &middot; <a href="#install">How to install</a>
+  <strong>Download 1.1.0:</strong>
+  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.1.0/Agent.Map_1.1.0_x64-setup.exe">Windows</a> &middot;
+  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.1.0/Agent.Map_1.1.0_aarch64.dmg">Mac (Apple silicon)</a> &middot;
+  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.1.0/Agent.Map_1.1.0_x64.dmg">Mac (Intel)</a> &middot;
+  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.1.0/Agent.Map_1.1.0_amd64.AppImage">Linux</a> &middot;
+  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.1.0/Agent.Map_1.1.0_arm64-setup.exe">Windows on ARM</a><br>
+  <a href="#install">How to install</a> &middot; <a href="https://github.com/alsaif-dev/agent-map/releases">All versions</a>
 </p>
 
 ---
@@ -145,7 +151,7 @@ chmod +x Agent.Map_*.AppImage
 ./Agent.Map_*.AppImage
 ```
 
-An AppImage needs FUSE 2: the package `libfuse2`, or `libfuse2t64` on Ubuntu 24.04 and later. Notifications need a notification service, which most desktops have. On Wayland the system may ignore **Pin** and where the mini view is put.
+It needs the `fusermount3` or `fusermount` command, which most desktops have; if it is missing, install the package `fuse3`. Notifications need a notification service, which most desktops have. On Wayland the system may ignore **Pin** and where the mini view is put.
 
 ### If the app cannot find `claude`
 

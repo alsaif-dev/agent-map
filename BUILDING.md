@@ -75,6 +75,8 @@ so it has to be replaced by hand once.
 4. On GitHub, publish a release tagged `v<version>` with every file in
    `src-tauri/target/release/bundle/release`. Do not mark it a pre-release: the app asks for the latest.
 
+5. Then point the download links at the top of `README.md` at the new version, and push that.
+
 A normal `cargo tauri build` needs no key. The macOS app is signed ad hoc and not notarized.
 
 ## Tests
