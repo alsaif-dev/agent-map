@@ -1,11 +1,11 @@
 # Whether the app builds, passes its tests, installs, opens, connects and updates on every system it is meant
-# for. Runs on this branch only, and needs no key or account: the update trial makes a key of its own.
+# for. Started by hand, as it takes long: gh workflow run trial.yml, with --ref for a branch other than main.
+# Needs no key or account: the update trial makes a key of its own.
 # Not proved here: a signed-in session feeding the map, a notification being seen, a real Windows 10 (2022 is
 # its closest server), Wayland, and a Mac's first start of a downloaded app.
 name: Systems trial
 on:
-  push:
-    branches: [mac-linux]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

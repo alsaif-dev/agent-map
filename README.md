@@ -89,6 +89,7 @@ A small plugin inside Claude Code writes one file for each open session. The app
 - **Mac:** Apple silicon and Intel, macOS 13 or later.
 - **Linux:** an AppImage for 64-bit Intel and AMD desktops.
 - **Windows 11 on ARM:** its own installer.
+- **Many plugin agents:** the ones you have not used fold into one row where the map would get too small to read.
 - **Reporting a problem:** a [short form](https://github.com/alsaif-dev/agent-map/issues/new?template=problem.yml) that asks for what is needed to look into it.
 
 On Windows with an older version? Open the settings and click **Check for updates**.
@@ -172,7 +173,7 @@ Your data stays in `.agent-map` in your home folder until you delete that folder
 No. Neither the app nor the plugin asks Claude anything.
 
 **Does it send my data anywhere?**
-No. It goes online only when you click **Check for updates**, and that tells GitHub nothing about your sessions. What is saved on your computer, and for how long, is in [PRIVACY.md](PRIVACY.md).
+No. It goes online only when you click **Check for updates** or start it with `--update`, and that tells GitHub nothing about your sessions. What is saved on your computer, and for how long, is in [PRIVACY.md](PRIVACY.md).
 
 **Can it approve things or stop an agent?**
 No. It watches, you decide.
