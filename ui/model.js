@@ -464,3 +464,106 @@ export function miniOf(sessions, now) {
       agents: agents.map(({ name, state, isAsking }) => ({ name, state, needsYou: isAsking })),
     }))
 }
+
+/** What an agent asks to do, in words, from the little that is saved of the call. */
+function sayAsk({ tool, detail }) {
+  const file = fileName(detail) || 'a file'
+  switch (tool) {
+    case 'Bash':
+    case 'PowerShell':
+      return detail ? `Wants to run: ${detail}` : 'Wants to run a command'
+    case 'Agent':
+      return detail ? `Wants to start an agent: ${detail}` : 'Wants to start an agent'
+    case 'Read':
+      return `Wants to read ${file}`
+    case 'Edit':
+    case 'NotebookEdit':
+      return `Wants to edit ${file}`
+    case 'Write':
+      return `Wants to write ${file}`
+    case 'Grep':
+    case 'Glob':
+      return 'Wants to search the code'
+    case 'WebSearch':
+      return 'Wants to search the web'
+    case 'WebFetch':
+      return 'Wants to read a web page'
+    default:
+      return tool ? `Wants to use ${tool.replace(/^mcp__.*__/, '').replaceAll('_', ' ')}` : 'Waiting for your approval'
+  }
+}
+
+/** '40s', '4m', '1h 5m' */
+function waited(ms) {
+  const s = Math.floor(ms / 1000)
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`
+}
+
+/** What Claude's own state says while an agent asks. */
+const ECHOES = ['permission prompt', 'worker request']
+
+/**
+ * What in one session waits for the person. Each has the asks behind it: a key that tells one wait from
+ * another, and since when, where that is told.
+ */
+function waitsOf(session) {
+  const { asking, state, agents } = session
+  const askOf = (id, since = asking[id].since) => ({ key: JSON.stringify([id, asking[id].tool, asking[id].detail]), since })
+  const shown = agents.filter(run => Object.hasOwn(asking, run.id))
+  const waits = shown.map(run => ({ name: nameOf(run.kind) || 'Agent', wants: sayAsk(asking[run.id]), asks: [askOf(run.id)] }))
+  // One left out in the settings, or not listed, cannot be named: its question is told as Claude's.
+  const unnamed = Object.keys(asking).filter(id => !shown.some(run => run.id === id))
+  const isWaiting = state?.status === 'waiting'
+  // An agent's own question also shows as Claude's, under either name, and counts once, as the agent's.
+  const isEcho = isWaiting && ECHOES.includes(state.waitingFor) && Object.keys(asking).length > 0
+  if (isWaiting && !isEcho) {
+    const asks = [{ key: JSON.stringify(['Claude', state.waitingFor]), since: state.since }]
+    waits.push({ name: 'Claude', wants: NEEDS[state.waitingFor] ?? 'Waiting for you', asks })
+  }
+  if (unnamed.length > 0) {
+    // Claude's time is that of this question only where it is its echo and no named agent has one open.
+    const echoed = isEcho && shown.length === 0 ? state.since : undefined
+    waits.push({ name: 'Claude', wants: NEEDS['worker request'], asks: unnamed.map(id => askOf(id, asking[id].since ?? echoed)) })
+  }
+  return waits
+}
+
+/**
+ * When each wait was first seen, by session and then by wait, from what was seen before. A wait that is
+ * gone is forgotten; a session that does not respond keeps its own.
+ */
+export function noteWaits(seen, sessions, now) {
+  return new Map(
+    sessions.map(session => {
+      const before = seen.get(session.sessionId)
+      if (session.isStale) return [session.sessionId, before]
+      const keys = waitsOf(session).flatMap(wait => wait.asks.map(ask => ask.key))
+      return [session.sessionId, new Map(keys.map(key => [key, before?.get(key) ?? now]))]
+    }),
+  )
+}
+
+/** The earliest start of these asks: as told, else when first seen, which is the least it can be. */
+function startOf(asks, seen) {
+  const starts = asks.map(({ key, since }) => ({ at: since ?? seen?.get(key), isLeast: since === undefined }))
+  return starts.filter(start => start.at !== undefined).sort((a, b) => a.at - b.at)[0]
+}
+
+/** What waits for the person in all sessions, the longest wait first. `seen` is from noteWaits. */
+export function needsOf(sessions, now, seen = new Map()) {
+  return sessions
+    .filter(session => !session.isStale)
+    .flatMap(session =>
+      waitsOf(session).map(({ name, wants, asks }) => {
+        const start = startOf(asks, seen.get(session.sessionId))
+        // A clock set back gives no time below nothing; one of unknown length comes last.
+        const ms = start ? Math.max(0, now - start.at) : -1
+        const time = start ? `${start.isLeast ? 'at least ' : ''}${waited(ms)}` : ''
+        return { name, project: tabName(session), wants, time, ms }
+      }),
+    )
+    .sort((a, b) => b.ms - a.ms)
+    .map(({ ms, ...one }) => one)
+}

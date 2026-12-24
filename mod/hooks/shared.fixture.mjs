@@ -1,7 +1,7 @@
 // A session file as the mod writes it: register.test.ts makes it, ui/fixture.test.js reads it.
 export default {
   sessionId: 's-1',
-  version: '2.6.0',
+  version: '2.7.0',
   model: 'claude-opus-5-6',
   usage: {
     context: { window: 200000, tokens: 50000, percent: 25 },
@@ -40,7 +40,7 @@ export default {
   },
   roster: { Explore: { name: 'Explore', source: 'built-in', description: 'Searches' } },
   calls: { a1: [{ id: 'toolu_1', tool: 'Bash', detail: 'wait for it' }] },
-  asking: { a1: { tool: 'Read', detail: 'src/app.ts' } },
+  asking: { a1: { tool: 'Read', detail: 'src/app.ts', since: 1000 } },
   results: { a1: 'Found it' },
   failed: 'session.root',
   updatedAt: 2000,

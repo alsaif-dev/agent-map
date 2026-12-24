@@ -65,7 +65,9 @@
     </div>
     <!-- Outside #app too: what it shows is read at its own size. -->
     <div id="mini-view" hidden>
-      <div class="buttons"></div>
+      <div class="buttons">
+        <button type="button" id="needs" aria-pressed="false" title="Show only what waits for you">Needs me</button>
+      </div>
       <p class="notice" role="status"></p>
       <main></main>
       <section class="limits" aria-label="Plan limits"></section>

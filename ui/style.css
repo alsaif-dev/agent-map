@@ -765,6 +765,19 @@ html.is-mini {
   justify-content: flex-end;
   gap: 16px;
 }
+/* The others come in after it (ui/main.js), so it stands before the pin, as close as they are. */
+#needs {
+  flex: none;
+  margin-right: -12px;
+  padding: 3px 8px;
+  font-size: 13px;
+  color: var(--soft);
+  border-radius: 6px;
+}
+#needs[aria-pressed='true'] {
+  color: var(--ground);
+  background: var(--ink);
+}
 #mini-view .notice {
   padding: 4px 0;
   color: var(--soft);
@@ -798,6 +811,14 @@ html.is-mini {
   font: 13px/1.45 'Segoe UI', system-ui, sans-serif;
   color: var(--soft);
   font-variant-numeric: tabular-nums;
+}
+#mini-view .wants {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 13px;
 }
 #mini-view ul {
   margin: 4px 0 0;

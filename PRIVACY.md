@@ -19,6 +19,7 @@ To find your home folder, the plugin reads the environment variables `USERPROFIL
   - for calls now running or waiting for approval: the path of a file being read or edited, or the
     description Claude gave a command or an agent. Not the command itself, nor any file's contents;
   - up to 1500 characters of what each agent reported back;
+  - the time each wait for you began;
   - the project folder's path, the model, and usage, context and limit numbers;
   - the plugin's version and, where Claude Code did not answer it, the names of those calls.
 - `history.json`: for each day, project name, agent name and numbers, and the ids of recent sessions

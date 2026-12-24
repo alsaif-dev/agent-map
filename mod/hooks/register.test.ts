@@ -270,7 +270,7 @@ test("an agent's asking is shared until its call ends or nothing waits", async (
   await ask()
   await ask('a1')
   await clock.advance(1_000)
-  expect(shared().asking).toEqual({ a1: { tool: 'Bash', detail: 'Push it' } })
+  expect(shared().asking).toEqual({ a1: { tool: 'Bash', detail: 'Push it', since: 0 } })
   expect([...files.values()].join('').includes('secret')).toBe(false)
 
   const done = { tool_name: 'Bash', tool_use_id: 'u1', tool_response: {}, agent_id: 'a1' }
@@ -287,6 +287,47 @@ test("an agent's asking is shared until its call ends or nothing waits", async (
   await clock.advance(1_000)
   expect(Object.keys(shared().asking)).toEqual(['a1'])
   await $.session.state({ status: 'busy' })
+  await clock.advance(1_000)
+  expect(shared().asking).toEqual({})
+})
+
+test('the time a wait began is shared, kept while it is the same wait, and new for a new one', async ($, on) => {
+  const { clock, files, shared } = engine(on, () => [])
+  await $.session.start(START)
+  await clock.advance(2_000)
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { description: 'Push it' }, agent_id: 'a1' })
+  await $.session.state({ status: 'waiting', waitingFor: 'worker request' })
+  await clock.advance(3_000)
+  expect(shared().asking.a1.since).toBe(2_000)
+  expect(shared().state).toEqual({ status: 'waiting', waitingFor: 'worker request', since: 2_000 })
+
+  // Told again, it is the same wait, and nothing new is written.
+  const last = [...files.values()][0]
+  await $.session.state({ status: 'waiting', waitingFor: 'worker request' })
+  await clock.advance(1_000)
+  expect([...files.values()][0]).toBe(last)
+  expect(shared().state.since).toBe(2_000)
+
+  await $.session.state({ status: 'waiting', waitingFor: 'input needed' })
+  await clock.advance(1_000)
+  expect(shared().state.since).toBe(6_000)
+
+  await $.session.state({ status: 'busy' })
+  await clock.advance(1_000)
+  expect(shared().state).toEqual({ status: 'busy' })
+  expect(shared().asking).toEqual({})
+
+  await $.session.state({ status: 'waiting', waitingFor: 'input needed' })
+  await clock.advance(1_000)
+  expect(shared().state.since).toBe(8_000)
+})
+
+test('a request cleared while its time is read stays cleared', async ($, on) => {
+  const { clock, shared } = engine(on, () => [])
+  await $.session.start(START)
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+  const asked = $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { description: 'Push it' }, agent_id: 'a1' })
+  await Promise.all([asked, $.session.state({ status: 'busy' })])
   await clock.advance(1_000)
   expect(shared().asking).toEqual({})
 })
@@ -471,7 +512,7 @@ test('a failing call leaves out only what it tells, and is named without its wor
   await $.turn.start({ text: 'go', turnId: 't1' })
   await clock.advance(9_000)
   expect(shared().sessionId).toBe('s-1')
-  expect(shared().version).toBe('2.6.0')
+  expect(shared().version).toBe('2.7.0')
   expect(shared().isBusy).toBe(true)
   expect(shared().failed).toBe('agent.list, session.usage, session.model, session.root')
   for (const key of ['agents', 'usage', 'model', 'cwd']) expect(key in shared()).toBe(false)

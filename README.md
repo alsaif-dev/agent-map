@@ -50,7 +50,7 @@ Agent Map puts them all on one screen, like a metro map.
 ## Keep it in view
 
 - **On a second monitor:** leave the whole map open there while you work on the other one.
-- **In a corner of your screen:** Claude is minimized and you are doing something else? Press **Mini view** and the window shrinks to what is at work, who needs you, and your limits. Press **Pin** and it stays over your other apps.
+- **In a corner of your screen:** Claude is minimized and you are doing something else? Press **Mini view** and the window shrinks to what is at work, who needs you, and your limits. Press **Pin** and it stays over your other apps. Press **Needs me** there to see only what waits for you, longest wait first (restart Claude sessions that were already open to get exact wait times).
 
 <p align="center">
   <img src="docs/mini.png" width="880" alt="The mini view: the session at work, its agents with their times, and the 5-hour and weekly limits.">
@@ -151,7 +151,7 @@ chmod +x Agent.Map_*.AppImage
 ./Agent.Map_*.AppImage
 ```
 
-It needs the `fusermount3` or `fusermount` command, which most desktops have; if it is missing, install the package `fuse3`. Notifications need a notification service, which most desktops have. On Wayland the system may ignore **Pin** and where the mini view is put.
+It needs the `fusermount3` or `fusermount` command, which most desktops have; if it is missing, install the package `fuse3`. Notifications need a notification service, which most desktops have. On Wayland the system may ignore **Pin** and where the mini view is put. There, keep the mini view away from the bottom edge, so that it has room to grow.
 
 ### If the app cannot find `claude`
 

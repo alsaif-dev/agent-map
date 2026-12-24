@@ -5,7 +5,7 @@ import { test } from 'node:test'
 // What an earlier look remembered of this agent.
 const SEEN = JSON.stringify({ tester: { model: 'claude-sonnet-5-6', effort: 'low', at: 1 } })
 globalThis.localStorage = { getItem: key => (key === 'seen' ? SEEN : null), setItem: () => {} }
-const { folderName, projectName, tabName, miniOf, claudeOf, claudeShare, contextOf, groupsOf, metersOf, sessionFrom, tokensOf, isShown, offeredPlugins, setShown, settlePlugins } = await import('./model.js')
+const { folderName, projectName, tabName, miniOf, needsOf, noteWaits, claudeOf, claudeShare, contextOf, groupsOf, metersOf, sessionFrom, tokensOf, isShown, offeredPlugins, setShown, settlePlugins } = await import('./model.js')
 const { cleanSession } = await import('./clean.js')
 const { alertsOf } = await import('./alerts.js')
 const { emptyHistory, record } = await import('./history.js')
@@ -404,3 +404,152 @@ test('a damaged saved list of plugins stops nothing and counts as none', async (
     }
   }
 })
+
+const NOW = 10_000_000
+const ago = seconds => NOW - seconds * 1000
+const waiting = (waitingFor, since) => ({ status: 'waiting', waitingFor, since })
+const asks = (tool, detail, since) => ({ tool, detail, since })
+const lines = list => list.map(one => [one.name, one.project, one.time, one.wants])
+
+test('what needs you is listed across sessions, the longest wait first', () => {
+  const one = session({
+    cwd: '/w/shop',
+    agents: [run('reviewer'), run('builder')],
+    asking: { reviewer: asks('Bash', 'Run the test suite', ago(240)), builder: asks('Edit', '/w/shop/a/file.js', ago(30)) },
+    state: waiting('worker request', ago(240)),
+  })
+  const two = session({ cwd: '/w/blog', state: waiting('input needed', ago(3900)) })
+  assert.deepEqual(lines(needsOf([one, two], NOW)), [
+    ['Claude', 'blog', '1h 5m', 'Waiting for your answer'],
+    ['reviewer', 'shop', '4m', 'Wants to run: Run the test suite'],
+    ['builder', 'shop', '30s', 'Wants to edit file.js'],
+  ])
+})
+
+test("Claude's own question is kept beside an agent's, and an agent's echo is not", () => {
+  const it = waitingFor =>
+    session({ cwd: '/w/shop', agents: [run('builder')], asking: { builder: asks('Bash', '', ago(60)) }, state: waiting(waitingFor, ago(120)) })
+  assert.deepEqual(lines(needsOf([it('worker request')], NOW)), [['builder', 'shop', '1m', 'Wants to run a command']])
+  assert.deepEqual(lines(needsOf([it('permission prompt')], NOW)), [['builder', 'shop', '1m', 'Wants to run a command']])
+  assert.deepEqual(lines(needsOf([it('sandbox request')], NOW)), [
+    ['Claude', 'shop', '2m', 'Waiting for you to allow access'],
+    ['builder', 'shop', '1m', 'Wants to run a command'],
+  ])
+})
+
+test("a hidden agent's question shows as Claude's", () => {
+  const hidden = 'feature-dev:code-architect'
+  setShown('feature-dev', false)
+  const it = over =>
+    session({ cwd: '/w/shop', agents: [run(hidden), run('builder')], asking: { [hidden]: asks('Bash', 'x', ago(60)) }, ...over })
+  const said = [['Claude', 'shop', '1m', "Waiting for your approval of an agent's request"]]
+  assert.deepEqual(lines(needsOf([it({ state: waiting('worker request', ago(60)) })], NOW)), said)
+  assert.deepEqual(lines(needsOf([it({})], NOW)), said)
+  // Claude waits for something else: both are told, and Claude's time is not the agent's.
+  const other = it({ state: waiting('input needed', ago(90)), asking: { [hidden]: { tool: 'Bash' } } })
+  assert.deepEqual(lines(needsOf([other], NOW)), [
+    ['Claude', 'shop', '1m', 'Waiting for your answer'],
+    ['Claude', 'shop', '', "Waiting for your approval of an agent's request"],
+  ])
+  // Beside a named agent's it is still told.
+  const both = it({ state: waiting('worker request', ago(90)), asking: { [hidden]: asks('Bash', 'x', ago(60)), builder: asks('Read', '', ago(90)) } })
+  assert.deepEqual(needsOf([both], NOW).map(one => one.name), ['builder', 'Claude'])
+})
+
+test('nothing waits where none asks, or the session does not respond', () => {
+  assert.deepEqual(needsOf([], NOW), [])
+  assert.deepEqual(needsOf([session(), session({ state: undefined })], NOW), [])
+  const stale = session({ isStale: true, agents: [run('builder')], asking: { builder: asks('Bash', 'x', ago(9)) }, state: waiting('input needed', ago(9)) })
+  assert.deepEqual(needsOf([stale], NOW), [])
+})
+
+test('a wait of unknown length comes last without a time, and no time is below nothing', () => {
+  const old = cwd => session({ cwd, state: { status: 'waiting', waitingFor: 'dialog open' } })
+  const bad = ['soon', -5, null].map((since, i) => session({ cwd: `/bad${i}`, state: waiting('input needed', since) }))
+  const ahead = session({ cwd: '/ahead', state: waiting('input needed', NOW + 60_000) })
+  assert.deepEqual(
+    needsOf([old('/old'), ...bad, ahead], NOW).map(one => [one.project, one.time]),
+    [['ahead', '0s'], ['old', ''], ['bad0', ''], ['bad1', ''], ['bad2', '']],
+  )
+  const agent = session({ agents: [run('builder')], asking: { builder: { tool: 'Bash', since: {} } } })
+  assert.equal(needsOf([agent], NOW)[0].time, '')
+})
+
+// A session of the old plugin, which tells no times.
+const old = (sessionId, over = {}) => session({ sessionId, cwd: `/w/${sessionId}`, ...over })
+const oldAsk = (sessionId, detail = 'Push it', over = {}) =>
+  old(sessionId, { agents: [run('builder')], asking: { builder: { tool: 'Bash', detail } }, ...over })
+const oldWait = (sessionId, waitingFor) => old(sessionId, { state: { status: 'waiting', waitingFor } })
+/** Looks at each list of sessions at its second, and tells the times at the last one. */
+const timesAfter = (...looks) => {
+  let seen = new Map()
+  for (const [second, sessions] of looks) seen = noteWaits(seen, sessions, NOW + second * 1000)
+  const [second, sessions] = looks.at(-1)
+  return needsOf(sessions, NOW + second * 1000, seen).map(one => one.time)
+}
+
+test('a wait of unknown length is counted from when it was first seen', () => {
+  const it = [oldAsk('a'), oldWait('b', 'input needed')]
+  assert.deepEqual(timesAfter([0, it]), ['at least 0s', 'at least 0s'])
+  assert.deepEqual(timesAfter([0, it], [100, it], [240, it]), ['at least 4m', 'at least 4m'])
+})
+
+test('a different wait starts anew, and so does one that was gone', () => {
+  assert.deepEqual(timesAfter([0, [oldAsk('a')]], [60, [oldAsk('a', 'Other')]]), ['at least 0s'])
+  assert.deepEqual(timesAfter([0, [oldWait('a', 'input needed')]], [60, [oldWait('a', 'dialog open')]]), ['at least 0s'])
+  assert.deepEqual(timesAfter([0, [oldAsk('a')]], [60, [old('a')]], [90, [oldAsk('a')]]), ['at least 0s'])
+  // The same words in another session are another wait.
+  assert.deepEqual(timesAfter([0, [oldAsk('a')]], [60, [oldAsk('a'), oldAsk('b')]]), ['at least 1m', 'at least 0s'])
+})
+
+test('a session stale for a moment keeps its waits, and one that is gone is forgotten', () => {
+  const stale = oldAsk('a', 'Push it', { isStale: true })
+  assert.deepEqual(timesAfter([0, [oldAsk('a')]], [30, [stale]], [60, [oldAsk('a')]]), ['at least 1m'])
+  assert.deepEqual(timesAfter([0, [oldAsk('a')]], [30, []], [60, [oldAsk('a')]]), ['at least 0s'])
+})
+
+test('a known time wins, and the list is sorted by exact and least times alike', () => {
+  const known = session({ sessionId: 'k', cwd: '/w/k', state: waiting('input needed', ago(30)) })
+  const older = oldWait('o', 'dialog open')
+  let seen = noteWaits(new Map(), [older], NOW - 90_000)
+  seen = noteWaits(seen, [known, older], NOW)
+  assert.deepEqual(needsOf([known, older], NOW, seen).map(one => [one.project, one.time]), [['o', 'at least 1m'], ['k', '30s']])
+  // Told late, as by a restarted session.
+  const told = session({ sessionId: 'o', cwd: '/w/o', state: waiting('dialog open', ago(5)) })
+  assert.equal(needsOf([told], NOW, seen)[0].time, '5s')
+})
+
+test("a hidden agent's wait is counted from when it was first seen, not from Claude's", () => {
+  setShown('feature-dev', false)
+  const hidden = 'feature-dev:code-architect'
+  const it = waitingFor =>
+    old('h', { agents: [run(hidden)], asking: { [hidden]: { tool: 'Bash' } }, state: waiting(waitingFor, ago(600)) })
+  assert.deepEqual(timesAfter([0, [it('input needed')]], [60, [it('input needed')]]), ['11m', 'at least 1m'])
+})
+
+// As Claude Code 2.1.357 tells an ordinary agent's request: under Claude's own 'permission prompt'.
+test("an agent's request told as a permission prompt is listed once", () => {
+  const live = over =>
+    old('live', { agents: [run('builder')], asking: { builder: { tool: 'Bash', detail: 'Push it' } }, state: { status: 'waiting', waitingFor: 'permission prompt' }, ...over })
+  const said = [['builder', 'live', '', 'Wants to run: Push it']]
+  assert.deepEqual(lines(needsOf([live()], NOW)), said)
+  // Claude's wait is not remembered either.
+  const seen = noteWaits(new Map(), [live()], NOW)
+  assert.equal(seen.get('live').size, 1)
+  assert.deepEqual(needsOf([live()], NOW, seen).map(one => one.name), ['builder'])
+  // With none asking it is Claude's own.
+  assert.deepEqual(lines(needsOf([live({ asking: {} })], NOW)), [['Claude', 'live', '', 'Waiting for your approval']])
+})
+
+test("a hidden agent's request told as a permission prompt is one item of Claude's", () => {
+  setShown('feature-dev', false)
+  const hidden = 'feature-dev:code-architect'
+  const it = session({
+    cwd: '/w/shop',
+    agents: [run(hidden)],
+    asking: { [hidden]: { tool: 'Bash' } },
+    state: waiting('permission prompt', ago(60)),
+  })
+  assert.deepEqual(lines(needsOf([it], NOW)), [['Claude', 'shop', '1m', "Waiting for your approval of an agent's request"]])
+})
+

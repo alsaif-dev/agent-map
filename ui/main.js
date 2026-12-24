@@ -12,6 +12,8 @@ import {
   groupsOf,
   metersOf,
   miniOf,
+  needsOf,
+  noteWaits,
   percentOf,
   sessionFrom,
   settlePlugins,
@@ -30,6 +32,8 @@ const $ = selector => document.querySelector(selector)
 
 let sessions = []
 let chosen = ''
+/** When each wait for the person was first seen, for sessions whose mod tells no time. Not kept on disk. */
+let waitsSeen = new Map()
 /** The id of the agent whose details show. */
 let opened = null
 const boxes = new Map()
@@ -294,6 +298,17 @@ function miniSession({ name, state, needsYou, agents }) {
   )
 }
 
+/** Whether the mini view lists only what waits for the person. */
+let isNeedsOnly = localStorage.getItem('needsMe') === 'true'
+
+function miniNeed({ name, project, time, wants }) {
+  const who = el('span', 'name', `${name} · ${project}`)
+  who.title = who.textContent
+  const what = el('p', 'wants', wants)
+  what.title = wants
+  return el('section', 'need', el('h2', 'row', who, ...(time ? [el('span', 'state', time)] : [])), what)
+}
+
 function miniLimit({ name, percent, note }) {
   const bar = barOf()
   setBar(bar, percent)
@@ -315,14 +330,16 @@ function drawMini() {
   const root = $('#mini-view')
   const now = Date.now()
   const notice = $('#notice').textContent
-  const shown = miniOf(sessions, now)
+  const shown = isNeedsOnly ? needsOf(sessions, now, waitsSeen) : miniOf(sessions, now)
+  const none = isNeedsOnly ? 'Nothing needs you' : 'Nothing is running'
   // With no session open there is nothing running either, but a failed read is told.
-  setText(root.querySelector('.notice'), notice.startsWith('Could not') ? notice : shown.length ? '' : 'Nothing is running')
-  const limits = sessions.length ? metersOf(sessions[0], sessions, now) : []
-  const key = JSON.stringify([shown, limits])
+  setText(root.querySelector('.notice'), notice.startsWith('Could not') ? notice : shown.length ? '' : none)
+  // Left out of the short list, to keep it as small as can be.
+  const limits = sessions.length && !isNeedsOnly ? metersOf(sessions[0], sessions, now) : []
+  const key = JSON.stringify([isNeedsOnly, shown, limits])
   if (root.dataset.key !== key) {
     root.dataset.key = key
-    root.querySelector('main').replaceChildren(...shown.map(miniSession))
+    root.querySelector('main').replaceChildren(...shown.map(isNeedsOnly ? miniNeed : miniSession))
     root.querySelector('.limits').replaceChildren(...limits.map(miniLimit))
   }
   sizeMini().catch(console.error)
@@ -631,6 +648,8 @@ async function refresh() {
   let notice = ''
   try {
     sessions = (await invoke('sessions')).flatMap(read)
+    // At every look, whatever shows, so that the time so far is true when it is asked for.
+    waitsSeen = noteWaits(waitsSeen, sessions, Date.now())
     tell()
     try {
       count()
@@ -744,6 +763,13 @@ $('#delete-yes').onclick = deleteData
 // A question left open is not answered by a click the next time.
 panel.addEventListener('toggle', event => event.newState === 'closed' && askDelete(false))
 $('#mini').onclick = () => setMini(!isMini)
+$('#needs').setAttribute('aria-pressed', isNeedsOnly)
+$('#needs').onclick = () => {
+  isNeedsOnly = !isNeedsOnly
+  $('#needs').setAttribute('aria-pressed', isNeedsOnly)
+  localStorage.setItem('needsMe', isNeedsOnly)
+  drawMini()
+}
 panel.addEventListener('toggle', () => isMini && sizeMini().catch(console.error))
 $('#pin').onclick = () => pin($('#pin').getAttribute('aria-pressed') !== 'true')
 if (localStorage.getItem('pinned') === 'true') pin(true)

@@ -17,7 +17,9 @@ const table = (value, one) =>
     Object.entries(isObject(value) ? value : {}).flatMap(([key, entry]) => (isObject(entry) ? [[key, one(entry, key)]] : [])),
   )
 
-const stateOf = value => (isObject(value) ? { status: text(value.status), waitingFor: text(value.waitingFor) } : undefined)
+/** `since` is when a wait for the person began; an older mod told none. */
+const stateOf = value =>
+  isObject(value) ? { status: text(value.status), waitingFor: text(value.waitingFor), since: numberIfAny(value.since) } : undefined
 
 const runOf = (run, id) => ({
   id: text(run.id) || id,
@@ -68,6 +70,7 @@ export const rosterEntries = value =>
   })).filter(one => one.name)
 
 const action = one => ({ tool: text(one.tool), detail: text(one.detail) })
+const ask = one => ({ ...action(one), since: numberIfAny(one.since) })
 
 export const cleanSession = raw => ({
   sessionId: text(raw.sessionId),
@@ -93,7 +96,7 @@ export const cleanSession = raw => ({
   calls: isObject(raw.calls)
     ? Object.fromEntries(Object.entries(raw.calls).map(([id, calls]) => [id, list(calls, action)]))
     : undefined,
-  asking: table(raw.asking, action),
+  asking: table(raw.asking, ask),
   results: Object.fromEntries(Object.entries(isObject(raw.results) ? raw.results : {}).filter(([, result]) => typeof result === 'string')),
   settings: table(raw.settings, one => ({ model: text(one.model), effort: text(one.effort), description: text(one.description) })),
 })

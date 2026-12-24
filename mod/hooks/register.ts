@@ -22,7 +22,7 @@ type Agent = {
 }
 
 /** This plugin's, as .claude-plugin/plugin.json has it. */
-const VERSION = '2.6.0'
+const VERSION = '2.7.0'
 
 /**
  * How long the agent list may fail before the rest is shared without it. The last file stays meanwhile,
@@ -43,14 +43,15 @@ const fresh = () => ({
   /** The session had spent before it was first read, so not all of its usage is known. */
   isPartial: null as boolean | null,
   /** What the session is doing, in Claude Code's own words. */
-  state: { status: 'idle' } as SessionState,
+  /** While it waits for the person, since when. */
+  state: { status: 'idle' } as SessionState & { since?: number },
   effort: '',
   agents: {} as Record<string, Agent>,
   roster: {} as Record<string, { name: string; source: string; description: string }>,
   /** The tool calls each agent has running now, by id; Claude's own are under ''. */
   calls: {} as Record<string, Call[]>,
-  /** The call each agent is asking the person to approve, by id. */
-  asking: {} as Record<string, Action>,
+  /** The call each agent is asking the person to approve, and since when, by id. */
+  asking: {} as Record<string, Action & { since?: number }>,
   /** What each agent handed back, by id. */
   results: {} as Record<string, string>,
 })
@@ -117,6 +118,9 @@ function actionOf(tool: string, args: unknown): Action {
   const path = ['Read', 'Edit', 'Write', 'NotebookEdit'].includes(tool) ? (input.file_path ?? input.notebook_path) : ''
   return { tool, detail: cut(String(path || said || ''), 200) }
 }
+
+/** Epoch milliseconds, by the computer's own clock where Claude Code does not answer. */
+const timeOf = ($: EngineInterface) => $.clock.now().catch(() => Date.now())
 
 function drop(agentId: string, id: string) {
   facts.calls[agentId] = (facts.calls[agentId] ?? []).filter(call => call.id !== id)
@@ -294,9 +298,15 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('session.state', ($, e, next) => {
-    if (facts.state.status === 'waiting' && e.status !== 'waiting') facts.asking = {}
-    facts.state = e
+  on('session.state', async ($, e, next) => {
+    const before = facts.state
+    if (before.status === 'waiting' && e.status !== 'waiting') facts.asking = {}
+    // The same wait keeps its object, so also a time that is still being read.
+    const isSame = e.status === 'waiting' && before.status === 'waiting' && before.waitingFor === e.waitingFor
+    const state: typeof before = isSame ? Object.assign(before, e) : { ...e }
+    // Set before the clock is asked, so a later state is never overwritten by this one.
+    facts.state = state
+    if (e.status === 'waiting' && !isSame) state.since = await timeOf($)
     return next(e)
   })
 
@@ -342,9 +352,11 @@ export const register: Register = on => {
   on('classic.PermissionRequest', async ($, e, next) => {
     const agentId = e.agent_id
     if (!agentId) return next(e)
-    const ask = actionOf(e.tool_name, e.tool_input)
+    const ask: (typeof facts.asking)[string] = actionOf(e.tool_name, e.tool_input)
     inputs.set(ask, JSON.stringify(e.tool_input))
+    // Set before the clock is asked, so that whatever clears it meanwhile is not undone.
     facts.asking[agentId] = ask
+    ask.since = await timeOf($)
     const answer = await next(e)
     // A settings hook beneath answered it, so the person is not asked.
     if (answer.decision && facts.asking[agentId] === ask) delete facts.asking[agentId]
