@@ -32,12 +32,12 @@
 </p>
 
 <p align="center">
-  <strong>Download 1.3.0:</strong>
-  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.3.0/Agent.Map_1.3.0_x64-setup.exe">Windows</a> &middot;
-  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.3.0/Agent.Map_1.3.0_aarch64.dmg">Mac (Apple silicon)</a> &middot;
-  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.3.0/Agent.Map_1.3.0_x64.dmg">Mac (Intel)</a> &middot;
-  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.3.0/Agent.Map_1.3.0_amd64.AppImage">Linux</a> &middot;
-  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.3.0/Agent.Map_1.3.0_arm64-setup.exe">Windows on ARM</a><br>
+  <strong>Download 1.3.1:</strong>
+  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.3.1/Agent.Map_1.3.1_x64-setup.exe">Windows</a> &middot;
+  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.3.1/Agent.Map_1.3.1_aarch64.dmg">Mac (Apple silicon)</a> &middot;
+  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.3.1/Agent.Map_1.3.1_x64.dmg">Mac (Intel)</a> &middot;
+  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.3.1/Agent.Map_1.3.1_amd64.AppImage">Linux</a> &middot;
+  <a href="https://github.com/alsaif-dev/agent-map/releases/download/v1.3.1/Agent.Map_1.3.1_arm64-setup.exe">Windows on ARM</a><br>
   <a href="#install">How to install</a> &middot; <a href="https://github.com/alsaif-dev/agent-map/releases">All versions</a>
 </p>
 
