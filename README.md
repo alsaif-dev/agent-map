@@ -58,6 +58,10 @@ Agent Map puts them all on one screen, like a metro map.
 
 Drag the small window where you want it. It remembers its place, so next time it opens there.
 
+<p align="center">
+  <img src="docs/needs-me.png" width="880" alt="The mini view with Needs me pressed: an agent that wants to run a command, a session waiting for an answer and an agent that wants to edit a file, each with its project and how long it has waited.">
+</p>
+
 ## The map
 
 Claude is the main station. A line runs to an agent only while it is in use, and trains run on it while the agent works. Each box shows the agent's model and effort, its tokens, its share of the session's usage, and what it is doing right now.
